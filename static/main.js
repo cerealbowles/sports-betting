@@ -22,45 +22,6 @@ try { sessionStorage.removeItem('bmPendingToast'); } catch (e) {}
 showToast(msg);
 });
 
-/* ── Lines toggle (header) ────────────────────────────── */
-function toggleLinesVisibility(btn) {
-var hide = !document.body.classList.contains('hide-lines');
-document.body.classList.toggle('hide-lines', hide);
-btn.classList.toggle('off', hide);
-btn.setAttribute('aria-pressed', hide ? 'false' : 'true');
-fetch('/api/toggle-lines', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({show_lines: !hide}),
-}).catch(function () {});
-}
-
-/* ── Header sport switcher dropdown ───────────────────── */
-function toggleSportSwitch(e) {
-e.stopPropagation();
-var trigger = e.currentTarget;
-var menu = trigger.nextElementSibling;
-var open = menu.classList.toggle('open');
-trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
-}
-document.addEventListener('click', function (e) {
-document.querySelectorAll('.sport-switch-menu.open').forEach(function (menu) {
-    if (!menu.parentElement.contains(e.target)) {
-        menu.classList.remove('open');
-        var trigger = menu.previousElementSibling;
-        if (trigger) trigger.setAttribute('aria-expanded', 'false');
-    }
-});
-});
-document.addEventListener('keydown', function (e) {
-if (e.key !== 'Escape') return;
-document.querySelectorAll('.sport-switch-menu.open').forEach(function (menu) {
-    menu.classList.remove('open');
-    var trigger = menu.previousElementSibling;
-    if (trigger) trigger.setAttribute('aria-expanded', 'false');
-});
-});
-
 /* ── Game details bottom sheet ────────────────────────
    Tapping a card's .game-card-summary slides up its .game-card-details node
    (full stats + bet-type chips) as a bottom sheet. The node is moved into

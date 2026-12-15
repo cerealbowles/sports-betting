@@ -17,10 +17,8 @@
     {% block head %}{% endblock %}
 </head>
 {% set _embed = request.args.get('embed') == '1' %}
-<body class="{{ 'embed-mode' if _embed }}{{ ' hide-lines' if not show_lines }}">
+<body class="{{ 'embed-mode' if _embed }}">
 {% set _nav_schedule_endpoints = {'MLB': 'mlb_schedule', 'NHL': 'nhl_schedule', 'NFL': 'nfl_schedule', 'CFB': 'cfb_schedule', 'NBA': 'nba_schedule', 'WNBA': 'wnba_schedule', 'CBB': 'cbb_schedule'} %}
-{% set _sport_icons = {'MLB': '⚾', 'NHL': '🏒', 'NFL': '🏈', 'CFB': '🎓', 'NBA': '🏀', 'WNBA': '🏀', 'CBB': '🏀'} %}
-{% import "_season_badge.html" as sb %}
 {# The header sport switcher is global (every page), driven by the last-visited-sport
    cookie (nav_last_sport) rather than a per-page var, since child templates can't set
    context this early in a base-template extends chain. The one exception is the Model
@@ -33,9 +31,8 @@
    for one navigation (e.g. clicking NBA still showing the NHL icon). #}
 {% set _sport_switch_active = (request.args.get('sport').upper() if request.endpoint == 'model_performance' and request.args.get('sport') else none) or subnav_sport or nav_last_sport or 'MLB' %}
 {# "Today" is the cross-sport hub at '/' — it no longer follows the
-   last-visited-sport cookie (that cookie/_sport_switch_active still exists
-   purely to drive the header sport-switch dropdown, i.e. "jump straight to
-   a sport's page"). #}
+   last-visited-sport cookie (that cookie/_sport_switch_active now only
+   picks which sport the Model nav link opens). #}
 {% set _today_href = url_for('index') %}
 {% set _today_active = request.endpoint == 'index' %}
 {% set _page_labels = {'model_performance': 'Model', 'settings_page': 'Settings', 'whispers_page': 'The Ticker', 'stats_page': 'Stats', 'search_page': 'Search'} %}
@@ -70,40 +67,6 @@
                 </label>
                 <ul class="site-search-results" id="siteSearchResults" role="listbox" hidden></ul>
             </form>
-            <button type="button" id="linesToggle" class="lines-toggle{{ '' if show_lines else ' off' }}"
-                    onclick="toggleLinesVisibility(this)"
-                    aria-pressed="{{ 'true' if show_lines else 'false' }}"
-                    title="Show or hide betting odds on game cards" aria-label="Betting odds">
-                <svg class="nav-icon lines-toggle-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"></path>
-                    <circle cx="12" cy="12" r="3"></circle>
-                    <line class="lines-toggle-slash" x1="3" y1="21" x2="21" y2="3"></line>
-                </svg>
-                <span class="lines-toggle-label">Odds</span>
-            </button>
-            {# Pages that render _sport_pills.html already carry a full,
-               always-visible sport switcher inline — the header's icon
-               dropdown would just be a second way to do the same tap. #}
-            {% set _pills_endpoints = ('mlb_schedule', 'nhl_schedule', 'nba_schedule', 'wnba_schedule', 'cbb_schedule', 'cbb_ratings_page', 'nfl_schedule', 'cfb_schedule', 'nfl_defense_page', 'nba_simulations_page', 'nfl_start_sit', 'nfl_lineup', 'nfl_compare', 'nfl_recap_page', 'nfl_simulations_page', 'nfl_players', 'stats_page', 'whispers_page') %}
-            {% if request.endpoint not in _pills_endpoints %}
-            <div class="sport-switch">
-                <button type="button" class="sport-switch-trigger" onclick="toggleSportSwitch(event)" aria-haspopup="true" aria-expanded="false" aria-label="Switch sport">
-                    <span>{{ _sport_icons[_sport_switch_active] }}</span>
-                    <span class="sport-switch-caret">▾</span>
-                </button>
-                <div class="sport-switch-menu">
-                    {% for code, icon in _sport_icons.items() %}
-                    {% if request.endpoint == 'model_performance' %}
-                    {% set _qs = request.args.to_dict() %}
-                    {% set _ = _qs.update({'sport': code}) %}
-                    <a href="{{ url_for(request.endpoint, **_qs) }}" class="sport-switch-item{% if _sport_switch_active == code %} active{% endif %}">{{ icon }} {{ code }} {{ sb.season_badge(code) }}</a>
-                    {% else %}
-                    <a href="{{ url_for(_nav_schedule_endpoints[code]) }}" class="sport-switch-item{% if _sport_switch_active == code %} active{% endif %}">{{ icon }} {{ code }} {{ sb.season_badge(code) }}</a>
-                    {% endif %}
-                    {% endfor %}
-                </div>
-            </div>
-            {% endif %}
             <a href="{{ url_for('whispers_page') }}" id="whispersBell" class="topbar-icon{% if request.endpoint == 'whispers_page' %} active{% endif %}" aria-label="The Ticker"{% if request.endpoint == 'whispers_page' %} aria-current="page" data-whispers-here="1"{% endif %}>
                 <span class="topbar-dot" hidden></span>
                 <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"></path></svg>
