@@ -151,7 +151,7 @@
       <h2 id="mt-h" class="gy-h2">Grave digging</h2>
       <p class="set-sub">Heavy jobs that rewrite stored data. Each asks to confirm before running.</p>
       <div class="set-job">
-        <div><div class="set-job-title">Run 2026 backfill</div><div class="set-sub" style="margin:3px 0 0;">Re-scores every completed 2026 game with current model weights, updates the database and refits Platt calibration. Run after any model weight change.</div></div>
+        <div><div class="set-job-title">Run 2026 backfill</div><div class="set-sub" style="margin:3px 0 0;">Records outcomes for finished 2026 games and scores any missing ones from stats as of the day before each game, then refits Platt calibration. Never changes an existing prediction.</div></div>
         <button type="button" class="gy-btn set-danger-btn" id="run-backfill">Run backfill…</button>
       </div>
       <div class="set-job">
@@ -386,7 +386,7 @@ function _backfillRow(text, status) {
 }
 
 document.getElementById('run-backfill').addEventListener('click', function () {
-  if (!confirm('Re-score every completed 2026 game and refit calibration? This rewrites stored predictions.')) return;
+  if (!confirm('Record outcomes for finished 2026 games, score any missing ones, and refit calibration?')) return;
   var modal  = document.getElementById('backfillModal');
   var title  = document.getElementById('backfillTitle');
   var steps  = document.getElementById('backfillSteps');

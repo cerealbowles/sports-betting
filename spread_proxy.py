@@ -86,10 +86,52 @@ def implied_margin(sport, home_prob, game_date=None):
 UNVALIDATED_SHRINK = 0.35
 
 
+# ±1.5 lines (NHL puck line, MLB run line): P(a team wins by 2+) =
+# sigmoid(a + b * logit(p_win)), fit 2026-11-10 on both teams of every
+# resolved game with a real moneyline (NHL 896, MLB 1,221), against the
+# vig-free moneyline. Replaces the normal approximation for these lines
+# because the margins are discrete with no ties (42% of NHL and 28% of MLB
+# games end by exactly one): for NHL the normal curve gave the +1.5 side 3-10
+# pts more than the market's own +1.5 price even when fed the market's
+# moneyline, so every game "had edge" on the dog +1.5. Each fit tracks actual
+# +1.5 cover rates within ~3-4 pts for dogs priced 30-50% (nearly all games),
+# thinner below that. Fed the market moneyline, NHL lands ~1.3 pts and MLB
+# ~0.3 pts from DraftKings' real ±1.5 prices.
+ONE_AND_HALF_LINE = {
+    'NHL': (-0.9491, 1.2236),
+    'MLB': (-0.5887, 0.6868),
+}
+
+
+def one_and_half_cover(sport, home_prob, home_spread_line):
+    """P(home covers a ±1.5 line) from P(home wins), or None when the sport
+    has no ONE_AND_HALF_LINE fit or the line isn't ±1.5. Works whichever side
+    home_prob favors, so a model that disagrees with the market on the
+    favorite still gets a number."""
+    coeffs = ONE_AND_HALF_LINE.get(sport)
+    if not coeffs or home_prob is None or not (0 < home_prob < 1) or home_spread_line is None:
+        return None
+    a, b = coeffs
+
+    def wins_by_two(p_win):
+        return 1 / (1 + math.exp(-(a + b * math.log(p_win / (1 - p_win)))))
+
+    if home_spread_line == -1.5:
+        return wins_by_two(home_prob)
+    if home_spread_line == 1.5:
+        return 1 - wins_by_two(1 - home_prob)
+    return None
+
+
 def cover_prob(sport, home_prob, home_spread_line, game_date=None):
     """P(home team covers home_spread_line) per the proxy model, or None if
     unavailable. home_spread_line follows market convention (negative = home
     favored) — home covers when actual_margin > -home_spread_line."""
+    # Not shrunk toward 50%: a ±1.5 line's fair price is nowhere near a coin
+    # flip, so UNVALIDATED_SHRINK would bias toward the -1.5 side.
+    pl = one_and_half_cover(sport, home_prob, home_spread_line)
+    if pl is not None:
+        return pl
     coeffs = _coeffs(sport, game_date)
     margin = implied_margin(sport, home_prob, game_date)
     if margin is None or home_spread_line is None:
@@ -107,14 +149,22 @@ def cover_prob(sport, home_prob, home_spread_line, game_date=None):
 # sport's resolved games chronologically, graded cover picks on the held-out
 # last 30%; checked 2026-09-24 against instance/bets.db). Break-even at
 # standard -110 is 52.4%:
-#   MLB 58.5% (n=694 test)   NHL 62.4% (n=258) — real, validated edge.
+#   MLB 58.5% (n=694 test)   NHL 62.4% (n=258) — looked validated; see below.
 #   CFB 51.4% (n=36)   NFL 43.8% (n=33)   NBA 43.3% (n=268)   WNBA 46.4% (n=97)
 #   — at or below a coin flip, and for CFB/NFL/WNBA the sample is also thin.
 # These four keep collecting live-graded picks via spread_pick_roi/
 # spread_covered every game (see app.py _upsert_predictions), so this set
 # should be revisited once each sport clears a few hundred more graded games —
 # it is not a permanent verdict, just where the evidence stands right now.
-VALIDATED_SPORTS = {'MLB', 'NHL'}
+#
+# Both removed 2026-11-10: those hit rates were graded against -110, but
+# every stored spread price before ~Sep 2026 is a -110 placeholder, and on
+# ±1.5 lines the real price is nowhere near that (NHL +1.5 runs about -200,
+# a 67% break-even). At real prices the picks lose: NHL -1.8% on 144 games
+# betting the +1.5 the old rule always chose, MLB 46.8% / -21.8% ROI on 77.
+# Placeholder prices are harmless for -110 sports' standard spreads, but no
+# sport has a spread record at real prices that clears break-even yet.
+VALIDATED_SPORTS = set()
 
 
 def is_validated(sport):

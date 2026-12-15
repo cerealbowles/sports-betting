@@ -158,7 +158,9 @@ COEFFS = {
 # Same standard as spread_proxy.VALIDATED_SPORTS — only sports that actually
 # beat break-even (52.4% at -110) out-of-sample count as validated; being
 # fit-and-graded on the same data a sport's coefficients came from doesn't.
-VALIDATED_SPORTS = {'MLB', 'NHL'}
+# NHL and MLB removed 2026-11-10 — see spread_proxy.VALIDATED_SPORTS (their
+# ATS% was graded on -110 placeholder prices).
+VALIDATED_SPORTS = set()
 
 
 # mlb_model.py falls back to these when a team dict has no 'abbr' key
@@ -268,6 +270,16 @@ def cover_prob(sport, factors, home_spread_line):
     margin = predict_margin(sport, factors)
     if margin is None or home_spread_line is None or not coeffs:
         return None
+    import spread_proxy
+    if sport in spread_proxy.ONE_AND_HALF_LINE:
+        # Puck line / run line: map the margin back to a win probability
+        # through spread_proxy's margin fit, then use its discrete ±1.5
+        # conversion.
+        a, b, _ = spread_proxy.COEFFS[sport]
+        home_prob = 1 / (1 + math.exp(-(margin - a) / b))
+        pl = spread_proxy.one_and_half_cover(sport, home_prob, home_spread_line)
+        if pl is not None:
+            return pl
     sigma = coeffs['sigma']
     if sigma <= 0:
         return None

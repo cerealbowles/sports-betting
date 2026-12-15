@@ -1565,7 +1565,7 @@ def _stamp_movement(schedule, sport):
             # display and for _best_market_pick to read; the actual
             # probability correction is applied there, not here. Pick side
             # is recomputed the same way _best_market_pick derives it
-            # (spread_model.cover_prob / _total_over_prob >= 0.5) so the
+            # (spread_model.cover_prob vs the vig-free price / _total_over_prob >= 0.5) so the
             # classified direction ('_for'/'_against') matches whichever
             # side actually gets bet.
             odds = game.get('odds') or {}
@@ -1573,8 +1573,10 @@ def _stamp_movement(schedule, sport):
             home_spread = odds.get('home_spread')
             home_cover = _effective_spread_cover_prob(sport, model, factors, home_spread)
             if home_cover is not None:
+                vf_h, _ = _vig_free_implied(odds.get('home_spread_price'), odds.get('away_spread_price'))
                 sp_profile, sp_pct = _oh_mv.classify_spread_movement(
-                    odds_sport_key, home_name, away_name, home_cover >= 0.5, game_start)
+                    odds_sport_key, home_name, away_name,
+                    home_cover >= (vf_h if vf_h is not None else 0.5), game_start)
                 game['spread_movement_profile'] = sp_profile
                 game['spread_movement_pct'] = sp_pct
 
@@ -1727,7 +1729,7 @@ def _confidence_pips(sport, market, pick_prob):
 # confidence metric — which is predicted-margin magnitude in points, not a
 # probability (spread_model.predict_margin), so it gets its own percentile
 # scale in point units rather than reusing _CONFIDENCE_TIERS's 0-100% scale.
-# Only meaningful for spread_model.VALIDATED_SPORTS (MLB, NHL) — every other
+# Only meaningful for spread_model.VALIDATED_SPORTS (empty since 2026-11-10) — every other
 # sport's chip is forced to the 'unproven' tier regardless of these numbers
 # (see _market_chips.html), so there's no point computing real thresholds
 # for a sport whose tier the template overrides unconditionally.
@@ -2302,7 +2304,7 @@ def _omen_score(home_prob, home_odds, away_odds, factors_json, sport='MLB', deta
     return score
 
 
-# ── Spread Omen Score (spread_model.VALIDATED_SPORTS — MLB, NHL) ───────────
+# ── Spread Omen Score (spread_model.VALIDATED_SPORTS — none today) ────
 # Same composite-scoring idea as _omen_score above, applied to the spread
 # market instead of moneyline. No new DB column: everything is replayed from
 # the already-persisted factors_json via spread_model.weighted_factors/
@@ -2320,6 +2322,10 @@ _SPREAD_OMEN_WEIGHTS = {}
 # score < 28 ran 35.2% WR / -39.7% ROI (n=54) while every bucket >= 28 cleared
 # +8% to +24% ROI. Revisit this cutoff once more sports/seasons accumulate —
 # it's fit from NHL's bucket boundaries, not re-derived per sport.
+# Caveat (2026-11-10): those 982 picks were graded at -110 placeholder
+# prices (real NHL puck-line prices only exist from ~Oct 2026), so the ROI
+# buckets behind this cutoff aren't real. Re-derive it on real prices before
+# any sport rejoins spread_model.VALIDATED_SPORTS.
 _SPREAD_OMEN_FLOOR = 28
 
 # NHL moneyline-specific gate, on top of _market_qualifies' sport-agnostic
@@ -2441,7 +2447,7 @@ def _spread_pick_vars(sport, factors_json, spread_pick_line, spread_home_price, 
     vf_h, vf_a = _vig_free_implied(spread_home_price, spread_away_price)
     if vf_h is None:
         return None
-    favors_home = cover_prob >= 0.5
+    favors_home = cover_prob >= vf_h   # edge side, as _best_market_pick picks it
     pick_prob   = cover_prob if favors_home else 1.0 - cover_prob
     mkt_implied = vf_h if favors_home else vf_a
     amer_odds   = spread_home_price if favors_home else spread_away_price
@@ -2454,7 +2460,7 @@ def _recompute_spread_omen_weights(sport):
     """Spread-market sibling of _recompute_omen_weights — same bucket/blend
     machinery (_omen_blend, _PRIOR_*), applied to resolved spread picks
     instead of moneyline. No-ops for sports outside spread_model.VALIDATED_SPORTS
-    (today: MLB, NHL) since there's no fitted factor model to replay otherwise.
+    (today: MLB) since there's no fitted factor model to replay otherwise.
     Called from _recompute_all_calibration alongside the moneyline pass."""
     if sport not in spread_model.VALIDATED_SPORTS:
         return
@@ -3431,8 +3437,8 @@ def _total_over_prob(sport, projection, line):
 
 def _paper_leans(game, sport):
   """The model's side in each market for one Preview game, unfiltered: the
-  positive-edge moneyline side and the spread side it gives >= 50% to cover
-  (same adjusted cover probability _best_market_pick uses; spread_proxy's
+  positive-edge moneyline side and the positive-edge spread side (cover
+  probability as _best_market_pick computes it; spread_proxy's
   outside spread_model.VALIDATED_SPORTS). Returns
   {'ml': lean|None, 'spread': lean|None} with paper_ledger.lean() fields plus
   a display label."""
@@ -3465,8 +3471,12 @@ def _paper_leans(game, sport):
       # side spread_proxy favors (the same cover prob GamePrediction grades
       # as spread_cover_prob) so the paper record covers every market.
       home_cover = spread_proxy.cover_prob(sport, model['home_prob'], home_spread)
-    if home_cover is not None:
-      side = 'home' if home_cover >= 0.5 else 'away'
+    vf_sh = paper_ledger.vig_free(hp, ap)
+    if home_cover is not None and vf_sh is not None:
+      # Side with the edge over the vig-free price, like the ML lean above —
+      # not the side above 50%, which on a ±1.5 puck/run line is always the
+      # +1.5 side at about -200 whatever the model thinks.
+      side = 'home' if home_cover >= vf_sh else 'away'
       prob = home_cover if side == 'home' else 1 - home_cover
       prob = _spread_movement_adjusted_prob(prob, game.get('spread_movement_profile'), sport)
       prob = _spread_dow_adjusted_prob(prob, game.get('dow'), sport)
@@ -3788,7 +3798,10 @@ def _upsert_predictions(schedule, sport='MLB'):
                 pred.spread_pick_roi = 0.0   # push; spread_covered stays None
               else:
                 pred.spread_covered = margin > cover_target   # did HOME cover
-                pick_home    = (pred.spread_cover_prob or 0.5) >= 0.5
+                # Edge side vs the vig-free price (0.5 when prices are
+                # missing or -110/-110), as _best_market_pick picks it.
+                vf_h, _ = _vig_free_implied(pred.spread_home_price, pred.spread_away_price)
+                pick_home    = (pred.spread_cover_prob or 0.5) >= (vf_h if vf_h is not None else 0.5)
                 pick_correct = (pick_home == pred.spread_covered)
                 price = pred.spread_home_price if pick_home else pred.spread_away_price
                 if price:
@@ -4088,7 +4101,7 @@ app.jinja_env.globals['spread_best_source'] = spread_model.best_source
 def _effective_spread_cover_prob(sport, model, factors, home_spread):
     """P(home covers home_spread) for actual spread picks/grading. Only
     spread_model.py's own fitted factor regression, and only where it's
-    proven out (spread_model.VALIDATED_SPORTS = MLB, NHL) — every other
+    proven out (spread_model.VALIDATED_SPORTS, empty since 2026-11-10) — every other
     sport returns None here, so it can never earn the ★/recommendation
     slot off spread. The NBA/WNBA ensemble-margin fallback that used to
     live here (live-wired 2026-10-06 on a 2-game backtest) is now reverted:
@@ -5483,7 +5496,7 @@ def _best_market_pick(game):
   markets (ML/Spread/Total) instead of ML alone. A game can only earn a star
   from a market the model has actually been shown to have edge in:
     - ML: every sport (the original win-prob model).
-    - Spread: only spread_model.VALIDATED_SPORTS (MLB, NHL) — spread_model's
+    - Spread: only spread_model.VALIDATED_SPORTS (none today) — spread_model's
       independent regression hasn't beaten break-even out-of-sample anywhere
       else (see spread_model.py).
     - Total: only sports _TOTAL_CONFIDENCE_CAP doesn't flag 'unproven' (NFL,
@@ -5539,7 +5552,9 @@ def _best_market_pick(game):
     if home_cover is not None and hp_price is not None and ap_price is not None:
       vf_h, vf_a = _vig_free_implied(hp_price, ap_price)
       if vf_h is not None:
-        favors_home = home_cover >= 0.5
+        # Side with the edge over the vig-free price, not the side above 50%:
+        # on a ±1.5 line that is always the +1.5 side, whatever the model says.
+        favors_home = home_cover >= vf_h
         pick_prob   = home_cover if favors_home else (1 - home_cover)
         pick_prob   = _spread_movement_adjusted_prob(pick_prob, game.get('spread_movement_profile'), sport)
         pick_prob   = _spread_dow_adjusted_prob(pick_prob, game.get('dow'), sport)
@@ -6222,7 +6237,7 @@ def _rb_extract_spread(p, sport):
   vf_h, vf_a = _vig_free_implied(p.spread_home_price, p.spread_away_price)
   if vf_h is None:
     return None
-  fav_home = p.spread_cover_prob >= 0.5
+  fav_home = p.spread_cover_prob >= vf_h   # edge side, as _best_market_pick picks it
   prob = p.spread_cover_prob if fav_home else 1.0 - p.spread_cover_prob
   amer = p.spread_home_price if fav_home else p.spread_away_price
   mkt = vf_h if fav_home else vf_a
@@ -6773,7 +6788,7 @@ def model_performance():
 
   # ── Spread Omen Score buckets (diagnostic: does the score separate ROI?) ───
   # Only computed for the Spread tab on a spread_model.VALIDATED_SPORTS sport
-  # (MLB, NHL) — see _spread_omen_score's docstring for why. Intentionally no
+  # (MLB) — see _spread_omen_score's docstring for why. Intentionally no
   # lift_wr/lift_roi columns here: baseline_wr/baseline_roi above are the
   # moneyline baseline and aren't a meaningful comparison for spread picks.
   spread_omen_bucket_stats = []
@@ -9905,48 +9920,39 @@ def api_backfill_stream():
     def generate():
         try:
             import backfill_2026 as _bf
-            from bootstrap_2024 import (
-                fetch_team_pitching, fetch_team_batting,
-                fetch_team_xwoba, fetch_team_abbrevs,
-                fetch_team_xfip,
-                build_fatigue_map,
-            )
+            from bootstrap_2024 import fetch_team_abbrevs
 
             yield _sse('Fetching completed 2026 games from MLB API', 'running')
             games = _bf.fetch_completed_games(2026)
             yield _sse(f'Fetched {len(games)} completed games', 'done')
 
-            yield _sse('Fetching team pitching stats', 'running')
-            team_pitch = fetch_team_pitching(2026)
-            yield _sse(f'Team pitching loaded ({len(team_pitch)} teams)', 'done')
+            # A finished game keeps the prediction it already has: only its
+            # outcome is written here. New games are scored from stats as of
+            # the day before each game (backfill_2026.point_in_time_scorer).
+            # This used to fetch season-to-date stats once and re-score every
+            # finished game with them, which leaked later-season results into
+            # old predictions: the 2026-09-07 run made MLB look like it beat
+            # the market (+29% on edge>=8 short dogs) when live-scored games
+            # after it ran -24.7%.
+            with app.app_context():
+                existing_keys = set(
+                    db.session.query(
+                        GamePrediction.game_date, GamePrediction.home_team, GamePrediction.away_team
+                    ).filter_by(sport='MLB').all()
+                )
+            new_games = [g for g in games
+                         if (g['game_date'], g['home_name'], g['away_name']) not in existing_keys]
+            yield _sse(f'{len(new_games)} new games to score, '
+                       f'{len(games) - len(new_games)} already recorded (outcomes only)', 'done')
 
-            yield _sse('Fetching team batting stats', 'running')
-            team_bat = fetch_team_batting(2026)
-            yield _sse(f'Team batting loaded ({len(team_bat)} teams)', 'done')
+            if new_games:
+                yield _sse('Loading point-in-time stats for new game dates', 'running')
+                # All completed games, not just new ones: fatigue and bullpen
+                # usage look back at the days before each new game.
+                _team, degraded_dates = _bf.point_in_time_scorer(games, fetch_team_abbrevs(), 2026)
+                yield _sse('Point-in-time scorer ready', 'done')
 
-            yield _sse('Fetching xwOBA & advanced metrics', 'running')
-            team_xwoba     = fetch_team_xwoba(2026)
-            team_abbrevs   = fetch_team_abbrevs()
-            xfip_by_abbrev = fetch_team_xfip(2026)
-            xwoba_by_id = {tid: team_xwoba[abbr] for tid, abbr in team_abbrevs.items() if abbr in team_xwoba}
-            # Translate through _FG_ABBREV_ALIAS — 7 teams (sd/sf/tb/cws/az/kc/wsh) use a
-            # different abbreviation on FanGraphs than MLB Stats API, so a plain lookup
-            # silently drops xFIP/SIERA/K%/BB%/SwStr% for those teams' games.
-            xfip_by_id = {}
-            for tid, abbr in team_abbrevs.items():
-                fg_abbrev = _bf._FG_ABBREV_ALIAS.get(abbr, abbr)
-                if fg_abbrev in xfip_by_abbrev:
-                    xfip_by_id[tid] = xfip_by_abbrev[fg_abbrev]
-            degraded = len(xfip_by_id) == 0
-            yield _sse(f'xwOBA: {len(xwoba_by_id)} teams · xFIP: {len(xfip_by_id)} teams', 'done')
-            if degraded:
-                yield _sse('! FanGraphs fetch returned no data — existing predictions will keep their stored prob/factors', 'done')
-
-            yield _sse('Building fatigue map', 'running')
-            fatigue_map = build_fatigue_map(games)
-            yield _sse('Fatigue map built', 'done')
-
-            yield _sse(f'Scoring & writing {len(games)} predictions to database', 'running')
+            yield _sse(f'Writing {len(games)} games to database', 'running')
             import mlb_model as _mlb_model
             inserted = updated = skipped_err = 0
             from datetime import datetime as _dt, timezone as _tz
@@ -9968,30 +9974,18 @@ def api_backfill_stream():
                             )
                             db.session.add(pred)
                             inserted += 1
-                        else:
-                            updated += 1
-
-                        # Only recompute prob/factors when inputs are trustworthy — see
-                        # the matching guard in backfill_2026.py's run() for why.
-                        if is_new or not degraded:
-                            fat_key = (g['game_date'], g['home_id'], g['away_id'])
-                            home_ctx = _bf.build_team_dict(
-                                g['home_id'], g['home_name'], team_pitch, team_bat, xwoba_by_id,
-                                fatigue_map.get(fat_key, {}).get('home'), xfip_by_id)
-                            away_ctx = _bf.build_team_dict(
-                                g['away_id'], g['away_name'], team_pitch, team_bat, xwoba_by_id,
-                                fatigue_map.get(fat_key, {}).get('away'), xfip_by_id)
-                            result = _mlb_model.predict(home_ctx, away_ctx, game_time_utc=g['game_time'])
+                            result = _mlb_model.predict(_team(g, 'home'), _team(g, 'away'),
+                                                        game_time_utc=g['game_time'])
                             pred.home_prob    = result['home_prob']
                             pred.away_prob    = result['away_prob']
                             pred.factors_json = _json.dumps(result['factors'])
+                        else:
+                            updated += 1
 
                         pred.home_won      = g['home_won']
                         pred.home_score    = g['home_score']
                         pred.away_score    = g['away_score']
                         pred.outcome_set_at = now
-                        # Keep pick_roi in sync with whichever home_prob is now
-                        # authoritative (freshly computed, or preserved above).
                         _fav = (pred.home_prob or 0.5) >= 0.5
                         _po  = pred.home_odds if _fav else pred.away_odds
                         if _po:
@@ -10005,8 +9999,11 @@ def api_backfill_stream():
                         skipped_err += 1
                 db.session.commit()
 
+            if new_games and degraded_dates:
+                yield _sse(f'! FanGraphs returned no data for {len(degraded_dates)} date(s) — '
+                           f'those new games were scored without xFIP/SIERA/K%/BB%/SwStr%', 'done')
             yield _sse(
-                f'Database updated — {inserted} inserted, {updated} re-scored'
+                f'Database updated — {inserted} new games scored, {updated} outcomes refreshed'
                 + (f', {skipped_err} errors' if skipped_err else ''),
                 'done'
             )

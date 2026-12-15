@@ -78,7 +78,7 @@ def recommendation_gate_note(sport, market, tag, amer_odds=None, edge_pts=None):
     elif market == 'SPREAD':
         if not spread_model.is_validated(sport):
             return (f"Not one of this site's real picks: {sport}'s spread model isn't validated "
-                    f"yet (only MLB and NHL are — see spread_model.VALIDATED_SPORTS) — this "
+                    f"yet (no sport is — see spread_model.VALIDATED_SPORTS) — this "
                     f"edge never reaches the site's live picks.")
         if sport == 'NHL' and amer_odds is not None and not _app._nhl_spread_gate_passes(amer_odds):
             lo, hi = _app._NHL_SPREAD_WEAK_PRICE_BAND

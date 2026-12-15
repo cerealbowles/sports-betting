@@ -176,18 +176,13 @@ def build_team_dict(team_id, team_name, team_pitch, team_bat, xwoba_by_id, fatig
     }
 
 
-def run(dry_run=False, season=2026):
-    print('─' * 58)
-    print(f'  2026 Season Backfill{"  (dry run — no writes)" if dry_run else ""}')
-    print('─' * 58)
-
-    games        = fetch_completed_games(season)
-    team_abbrevs = fetch_team_abbrevs()
-
-    if not games:
-        print('No completed games found. Check API connectivity.')
-        return
-
+def point_in_time_scorer(games, team_abbrevs, season=2026):
+    """Returns (team_fn, degraded_dates). team_fn(game, side) builds that
+    side's mlb_model team dict from stats cumulative through the day BEFORE
+    the game (see the module docstring), fetched lazily per game_date, so
+    callers only pay for the dates of games they actually score.
+    degraded_dates collects dates whose FanGraphs fetch came back empty.
+    Shared by run() and app.py's Settings backfill (api_backfill_stream)."""
     fatigue_map = build_fatigue_map(games)
 
     # Bullpen fatigue (box-score reconstructed, see bullpen_fatigue.py):
@@ -260,6 +255,23 @@ def run(dry_run=False, season=2026):
             _snapshot_for_date(game['game_date'])
         return build_team_dict(tid, name, team_pitch, team_bat, xwoba_by_id, fat,
                                xfip_by_id, bullpen_fatigue_ip=bp_fatigue_by_id.get(tid))
+
+    return _team, _degraded_dates
+
+
+def run(dry_run=False, season=2026):
+    print('─' * 58)
+    print(f'  2026 Season Backfill{"  (dry run — no writes)" if dry_run else ""}')
+    print('─' * 58)
+
+    games        = fetch_completed_games(season)
+    team_abbrevs = fetch_team_abbrevs()
+
+    if not games:
+        print('No completed games found. Check API connectivity.')
+        return
+
+    _team, _degraded_dates = point_in_time_scorer(games, team_abbrevs, season)
 
     if dry_run:
         # Just preview the first 5 predictions, using each game's real
