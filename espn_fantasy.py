@@ -380,26 +380,46 @@ def score_pickups(players, free_agents, slot_counts, weeks, matchup_weeks, limit
     broken by the rest of the season), applies it, and repeats. So every
     move has its own drop, and each gain is on top of the moves before it.
     Only real gains are returned."""
-    def total(roster, wks):
-        return sum(best_lineup([(p, p['weekly'][w]) for p in roster], slot_counts)[0] for w in wks)
+    mset = set(matchup_weeks)
+
+    def totals(roster):
+        """(matchup total, rest-of-season total): one lineup per week, shared."""
+        per = {w: best_lineup([(p, p['weekly'][w]) for p in roster], slot_counts)[0] for w in weeks}
+        return sum(v for w, v in per.items() if w in mset), sum(per.values())
 
     roster = list(players)
-    pool = sorted([f for f in free_agents if sum(f['weekly'].values()) > 0],
-                  key=lambda f: -sum(f['weekly'][w] for w in matchup_weeks))[:40]
+    # The 8 best free agents at each position, so a TE, K or D/ST upgrade is
+    # never crowded out by a deep pool of RBs and WRs.
+    pool, per_pos = [], {}
+    for f in sorted([f for f in free_agents if sum(f['weekly'].values()) > 0],
+                    key=lambda f: -sum(f['weekly'][w] for w in matchup_weeks)):
+        if per_pos.setdefault(f['position'], 0) < 8:
+            per_pos[f['position']] += 1
+            pool.append(f)
     moves = []
     while len(moves) < limit and pool:
-        base_m, base_r = total(roster, matchup_weeks), total(roster, weeks)
+        base_m, base_r = totals(roster)
+        # The best drop for any add is almost always one of the players whose
+        # removal costs least on its own, so only those are tried.
         droppable = [p for p in roster if p.get('slot') != 21 and not p.get('locked')]
+        cost = {id(d): tuple(b - t for b, t in zip((base_m, base_r), totals([p for p in roster if p is not d])))
+                for d in droppable}
+        ranked = sorted(droppable, key=lambda d: (cost[id(d)], sum(d['weekly'].values())))
+        cheap = ranked[:5]
         best = None
         for f in pool:
-            for d in droppable:
-                trial = [p for p in roster if p is not d] + [f]
-                gm, gr = total(trial, matchup_weeks) - base_m, total(trial, weeks) - base_r
-                if best is None or (gm, gr) > (best[2], best[3]):
-                    best = (f, d, gm, gr)
+            # Plus anyone at the same position: a starter is costly to drop on
+            # their own but free to swap for a better player at their spot.
+            for d in cheap + [d for d in ranked[5:] if d['position'] == f['position']]:
+                gm, gr = (t - b for t, b in zip(totals([p for p in roster if p is not d] + [f]), (base_m, base_r)))
+                # Ties (several bench players cost nothing to drop) go to the
+                # one worth least over the rest of the season.
+                rank = (round(gm, 2), round(gr, 2), -sum(d['weekly'].values()))
+                if best is None or rank > best[4]:
+                    best = (f, d, gm, gr, rank)
         if not best or (best[2] < 0.5 and best[3] < 1.0):
             break
-        f, d, gm, gr = best
+        f, d, gm, gr, _ = best
         moves.append({'player': f, 'drop': d, 'gain_matchup': round(gm, 1), 'gain_ros': round(gr, 1)})
         roster = [p for p in roster if p is not d] + [f]
         pool.remove(f)
@@ -434,8 +454,25 @@ def _matchup(raw, team_id, week):
     return None, weeks, {}
 
 
-def load_league(league_id, season, week, cfg, schedule, now_ms=None):
-    """One view per team in this league owned by any configured login."""
+_VIEW_CACHE = {}
+_VIEW_TTL = 120   # the pickup search is the slow part; ESPN data is cached 5 min anyway
+
+
+def load_league(league_id, season, week, cfg, schedule, now_ms=None, pickups=True):
+    """One view per team in this league owned by any configured login.
+    pickups=False skips the free-agent read and pickup search (the alert job
+    only needs lineups). Full results are reused for _VIEW_TTL seconds."""
+    key = (league_id, season, week, pickups)
+    hit = _VIEW_CACHE.get(key) if now_ms is None else None
+    if hit and time.time() - hit[0] < _VIEW_TTL:
+        return hit[1]
+    views = _load_league(league_id, season, week, cfg, schedule, now_ms, pickups)
+    if now_ms is None:
+        _VIEW_CACHE[key] = (time.time(), views)
+    return views
+
+
+def _load_league(league_id, season, week, cfg, schedule, now_ms, pickups):
     now_ms = now_ms if now_ms is not None else int(datetime.now(timezone.utc).timestamp() * 1000)
     raw = fetch_league(league_id, season, week, cfg['cookies_for'].get(league_id))
     settings = raw.get('settings') or {}
@@ -459,7 +496,7 @@ def load_league(league_id, season, week, cfg, schedule, now_ms=None):
     try:
         future = {e['player']['id']: e['player'] for e in fetch_players(league_id, season, weeks, cookies, ids=ids - {None})}
         fas = [_fa_view(e, season, week, weeks, schedule, now_ms)
-               for e in fetch_players(league_id, season, weeks, cookies, free_agents=True)]
+               for e in fetch_players(league_id, season, weeks, cookies, free_agents=True)] if pickups else []
     except LeagueError:
         future, fas = {}, []
     fas = [f for f in fas if f['eligible'] and f['position']]
@@ -534,7 +571,7 @@ def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week,
     }
 
 
-def load_all(season, week=None):
+def load_all(season, week=None, pickups=True):
     """(week, [team view or {'id', 'key', 'error'}]) for every team the
     configured logins own, leagues fetched in parallel."""
     cfg = config()
@@ -545,7 +582,7 @@ def load_all(season, week=None):
 
     def one(lid):
         try:
-            return load_league(lid, season, week, cfg, schedule)
+            return load_league(lid, season, week, cfg, schedule, pickups=pickups)
         except LeagueError as e:
             return [{'id': lid, 'key': lid, 'error': str(e)}]
         except Exception as e:  # malformed response, etc.

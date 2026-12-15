@@ -11344,7 +11344,7 @@ def _check_fantasy_lineups():
   try:
     with app.app_context():
       season, _ = nfl_api.get_current_week()
-      week, leagues = espn_fantasy.load_all(season)
+      week, leagues = espn_fantasy.load_all(season, pickups=False)
       for lg in leagues:
         if lg.get('error'):
           continue
