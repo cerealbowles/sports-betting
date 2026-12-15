@@ -8689,6 +8689,13 @@ def api_bears():
   ttl = 60 if cached and (cached.get('game') or {}).get('state') == 'in' else 600
   if cached and now - _BEARS_CACHE['ts'] < ttl:
     return jsonify(cached)
+  import shared_cache
+  shared = shared_cache.get('bears_card', 600)
+  if shared and (shared.get('game') or {}).get('state') == 'in':
+    shared = shared_cache.get('bears_card', 60)   # live game: keep it to a minute
+  if shared:
+    _BEARS_CACHE.update(ts=now, data=shared)
+    return jsonify(shared)
   import requests as _req
   try:
     d = _req.get('https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/chi/schedule', timeout=10).json()
@@ -8732,6 +8739,7 @@ def api_bears():
   data = {'record': team.get('recordSummary'), 'standing': team.get('standingSummary'),
           'logo': 'https://a.espncdn.com/i/teamlogos/nfl/500/chi.png', 'last': last, 'game': game}
   _BEARS_CACHE.update(ts=now, data=data)
+  shared_cache.put('bears_card', data)
   return jsonify(data)
 
 

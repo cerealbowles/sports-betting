@@ -50,10 +50,15 @@
     <div class="bd-ffl" id="bd-ffl"></div>
 </section>
 <script>
+/* Your-teams cards. They paint instantly from the last data this tab saw
+   (sessionStorage), then refresh in place. window.bdLoad is called again by
+   the page's 30s background refresh below, which keeps these filled cards
+   instead of swapping in the empty placeholders. */
 (function () {
     function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
-    fetch('{{ url_for('api_bears') }}').then(function (r) { return r.json(); }).then(function (b) {
+    function renderBears(b) {
         var el = document.getElementById('bd-bears'), g = b.game, l = b.last, h = '';
+        if (!el) return;
         if (!b.record) { el.hidden = true; return; }
         h += '<div class="bd-bears-top"><img src="' + esc(b.logo) + '" alt="" width="40" height="40"><div><div class="bd-bears-name">Bears</div><div class="bd-bears-rec">' + esc(b.record) + ' · ' + esc(b.standing) + '</div></div></div>';
         if (g) {
@@ -64,11 +69,12 @@
                       : '<div class="bd-bears-when">' + esc(g.kickoff || g.detail) + (g.win_prob != null ? ' · <b>' + esc(g.win_prob) + '%</b> to win' : '') + '</div>';
         }
         if (l) h += '<div class="bd-bears-last">Last: ' + (l.won ? 'W' : 'L') + ' ' + esc(l.us) + '–' + esc(l.them) + ' ' + (l.home ? 'vs ' : 'at ') + esc(l.opp) + '</div>';
+        el.hidden = false;
         el.innerHTML = h;
-    }).catch(function () { document.getElementById('bd-bears').hidden = true; });
-
-    fetch('{{ url_for('api_fantasy_summary') }}').then(function (r) { return r.json(); }).then(function (f) {
+    }
+    function renderFfl(f) {
         var box = document.getElementById('bd-ffl');
+        if (!box) return;
         if (!f.configured) { box.innerHTML = '<a class="bd-ffl-card bd-ffl-setup" href="{{ url_for('nfl_start_sit') }}">Connect your ESPN leagues for start/sit calls →</a>'; return; }
         box.innerHTML = f.teams.map(function (t) {
             if (t.error) return '<a class="bd-ffl-card" href="' + esc(f.href) + '"><div class="bd-ffl-team">Fantasy</div><div class="bd-ffl-sub">' + esc(t.error) + '</div></a>';
@@ -84,7 +90,19 @@
                  + (t.win != null ? '<span class="bd-ffl-bar"><i style="width:' + esc(t.win) + '%"></i></span>' : '')
                  + '<div>' + todo + '</div></a>';
         }).join('');
-    }).catch(function () {});
+    }
+    function load(key, url, render) {
+        try { var saved = sessionStorage.getItem(key); if (saved) render(JSON.parse(saved)); } catch (e) {}
+        return fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+            render(d);
+            try { sessionStorage.setItem(key, JSON.stringify(d)); } catch (e) {}
+        }).catch(function () {});
+    }
+    window.bdLoad = function () {
+        load('bd-bears', '{{ url_for('api_bears') }}', renderBears);
+        load('bd-ffl', '{{ url_for('api_fantasy_summary') }}', renderFfl);
+    };
+    window.bdLoad();
 }());
 </script>
 
@@ -323,7 +341,7 @@ hubFormatGameTimes();
 // the server's background hub rebuild (stale-while-revalidate, see index()).
 (function () {
     var POLL_MS = 30000;
-    var timer = null, inFlight = false;
+    var timer = null, inFlight = false, refreshes = 0;
 
     function activeSport() {
         var btn = document.querySelector('#hub-sport-filter .sport-chip-active');
@@ -343,7 +361,11 @@ hubFormatGameTimes();
                 var sport = activeSport();
                 var strip = cur.querySelector('.live-strip');
                 var stripScroll = strip ? strip.scrollLeft : 0;
+                var mine = cur.querySelector('#bd-mine');
                 cur.innerHTML = fresh.innerHTML;
+                var placeholder = cur.querySelector('#bd-mine');
+                if (mine && placeholder) placeholder.replaceWith(mine);   // keep the filled cards
+                if (++refreshes % 4 === 0 && window.bdLoad) window.bdLoad();
                 hubFormatGameTimes();
                 var btn = document.querySelector('#hub-sport-filter .sport-chip[data-filter-sport="' + sport + '"]');
                 if (btn && sport !== 'ALL') hubFilterBySport(sport, btn);
