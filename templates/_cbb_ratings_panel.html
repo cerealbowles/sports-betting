@@ -4,7 +4,7 @@
 {% set cbb = detail.cbb if detail and detail.cbb else None %}
 {% if cbb %}
 <div class="gdp-card">
-  <div class="gdp-section-head"><span>RATING PROJECTION</span><span>{{ 'Neutral site' if cbb.neutral else 'Home court applied' }}</span></div>
+  <div class="gdp-section-head"><span>Rating projection</span><span>{{ 'Neutral site' if cbb.neutral else 'Home court applied' }}</span></div>
   {% set pr = cbb.projection %}
   {% if pr.proj_home_pts is not none %}
   <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:15px;margin-bottom:6px;">

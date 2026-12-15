@@ -3,9 +3,9 @@
 {% block head %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <style>
-.gsp { --gsp-bg:#F4F4F9; --gsp-surface:#EDEEF5; --gsp-surface2:#1B1E2E; --gsp-surface3:#11131E;
-       --gsp-border:#E0E2EB; --gsp-text:#5B6FA8; --gsp-muted:#A3A8BF; --gsp-dim:#8C91AB;
-       --gsp-good:#33841F; --gsp-amber:#906B19; --gsp-bad:#DA2F2F;
+.gsp { --gsp-bg:var(--bg); --gsp-surface:var(--surface); --gsp-surface2:var(--bg-card-2); --gsp-surface3:var(--surface-2);
+       --gsp-border:var(--line); --gsp-text:var(--text); --gsp-muted:var(--text-muted); --gsp-dim:var(--muted-2);
+       --gsp-good:var(--win); --gsp-amber:var(--gold-text); --gsp-bad:var(--loss);
        background:var(--gsp-bg); color:var(--gsp-text); font-variant-numeric:tabular-nums;
        margin:0; padding:16px; box-sizing:border-box; }
 .gsp a { color:var(--gsp-muted); text-decoration:none; }
@@ -180,7 +180,7 @@
                   data-draws="{{ p.sim_draws | tojson | e }}">
           <summary>
             <div class="gsp-player-id">
-              <div class="gsp-player-name" style="color:{{ '#CFDDFF' if side == 'away' else '#FFD3B5' }}">{{ p.team }} · {{ p.name }}</div>
+              <div class="gsp-player-name" style="color:{{ 'var(--stat-text)' if side == 'away' else 'var(--orange)' }}">{{ p.team }} · {{ p.name }}</div>
               <div class="gsp-player-sub">{{ p.position }}</div>
             </div>
             <div class="gsp-fantasy-bar-wrap">

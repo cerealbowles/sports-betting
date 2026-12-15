@@ -350,8 +350,8 @@
                 <td class="r mono">{{ p.sim_ceiling | round(1) }}</td>
                 <td class="r mono lab-proj"{% if p.combined is not none %} title="{{ p.comb_floor }}–{{ p.comb_ceiling }} likely range{% if p.comb_market %} · uses the market's {{ p.implied_pts }}-point team total{% endif %}"{% endif %}>{% if p.combined is not none %}{{ p.combined }}{% if p.comb_market %}<span class="lab-mk" aria-label="uses market total">◆</span>{% endif %}<span class="lab-proj-r">{{ p.comb_floor | round | int }}–{{ p.comb_ceiling | round | int }}</span>{% else %}—{% endif %}</td>
                 <td class="r mono" style="color:{{ 'var(--win)' if p.boom_pct and p.boom_pct >= 30 else 'var(--silver)' }};">{{ p.boom_pct ~ '%' if p.boom_pct is not none else '—' }}</td>
-                <td class="r mono" style="color:{{ '#ff8a8a' if p.bust_pct and p.bust_pct >= 40 else 'var(--silver)' }};">{{ p.bust_pct ~ '%' if p.bust_pct is not none else '—' }}</td>
-                <td class="r"><span class="mono">${{ '{:,}'.format(p.salary) }}</span>{% if p.value_per_k %}<span class="lab-vk mono">{{ p.value_per_k }}/k</span>{% endif %}{% if p.fd_salary is defined and p.fd_salary is not none %}<span class="lab-vk mono" title="FanDuel ${{ '{:,}'.format(p.fd_salary) }} vs our model ${{ '{:,}'.format(p.model_salary) }}">{% if fd_info.use %}ours {{ k(p.model_salary) }}{% else %}FD {{ k(p.fd_salary) }}{% endif %} <span style="color:{{ 'var(--win)' if p.price_gap >= 500 else ('#ff8a8a' if p.price_gap <= -500 else 'inherit') }};">{{ '+' if p.price_gap > 0 else ('−' if p.price_gap < 0) }}{{ k(p.price_gap | abs) }}</span></span>{% elif fd_info %}<span class="lab-vk">not on FD</span>{% endif %}</td>
+                <td class="r mono" style="color:{{ 'var(--loss)' if p.bust_pct and p.bust_pct >= 40 else 'var(--silver)' }};">{{ p.bust_pct ~ '%' if p.bust_pct is not none else '—' }}</td>
+                <td class="r"><span class="mono">${{ '{:,}'.format(p.salary) }}</span>{% if p.value_per_k %}<span class="lab-vk mono">{{ p.value_per_k }}/k</span>{% endif %}{% if p.fd_salary is defined and p.fd_salary is not none %}<span class="lab-vk mono" title="FanDuel ${{ '{:,}'.format(p.fd_salary) }} vs our model ${{ '{:,}'.format(p.model_salary) }}">{% if fd_info.use %}ours {{ k(p.model_salary) }}{% else %}FD {{ k(p.fd_salary) }}{% endif %} <span style="color:{{ 'var(--win)' if p.price_gap >= 500 else ('var(--loss)' if p.price_gap <= -500 else 'inherit') }};">{{ '+' if p.price_gap > 0 else ('−' if p.price_gap < 0) }}{{ k(p.price_gap | abs) }}</span></span>{% elif fd_info %}<span class="lab-vk">not on FD</span>{% endif %}</td>
                 <td class="r nowrap">
                     <button type="button" class="lab-lb lock{{ ' on' if L }}" aria-pressed="{{ 'true' if L else 'false' }}" aria-label="Lock {{ p.name }}" data-act="lock" data-id="{{ p.id }}"{% if p.likely_out or p.fd_out %} disabled{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#lab-i-lock"/></svg></button>
                     <button type="button" class="lab-lb ban{{ ' on' if B }}" aria-pressed="{{ 'true' if B else 'false' }}" aria-label="Ban {{ p.name }}" data-act="ban" data-id="{{ p.id }}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#lab-i-ban"/></svg></button>
@@ -490,13 +490,13 @@
             <span class="gy-kpi-label">Share of the best possible score · {{ recap.weeks }} week{{ 's' if recap.weeks != 1 }}</span>
             {% set top = recap.methods | map(attribute='share') | max %}
             {% for m in recap.methods %}
-            <div class="lab-pm-row"><span class="lbl" style="color:{{ 'var(--orange)' if m.label == 'Sim median' else ('var(--warn-text)' if m.label == 'Sim ceiling' else 'var(--silver)') }};">{{ m.label }}</span><span class="trk"><i style="width:{{ m.share }}%; background:{{ 'var(--orange)' if m.label == 'Sim median' else ('var(--warn-text)' if m.label == 'Sim ceiling' else '#8a7f8c') }};"></i></span><span class="mono">{{ m.share }}%</span><span class="small">{{ m.won }} of {{ recap.weeks }} wks</span></div>
+            <div class="lab-pm-row"><span class="lbl" style="color:{{ 'var(--orange)' if m.label == 'Sim median' else ('var(--warn-text)' if m.label == 'Sim ceiling' else 'var(--silver)') }};">{{ m.label }}</span><span class="trk"><i style="width:{{ m.share }}%; background:{{ 'var(--orange)' if m.label == 'Sim median' else ('var(--warn-text)' if m.label == 'Sim ceiling' else 'var(--silver)') }};"></i></span><span class="mono">{{ m.share }}%</span><span class="small">{{ m.won }} of {{ recap.weeks }} wks</span></div>
             {% endfor %}
             <a href="{{ url_for('nfl_recap_page') }}" class="small" style="color:var(--orange); font-weight:800; text-decoration:none;">Week-by-week recap →</a>
         </div>
         {% if recap.zeros %}
         <div class="lab-zeros">
-            <span class="gy-kpi-label" style="color:#C62828;">Week {{ recap.zeros_week }} zeros</span>
+            <span class="gy-kpi-label" style="color:#B3261E;">Week {{ recap.zeros_week }} zeros</span>
             <ul>{% for z in recap.zeros %}<li><span>{{ z.name }}</span><span class="mono">{{ z.projection }} → 0.0</span></li>{% endfor %}</ul>
             <p class="small">Projected but didn't produce. The likely-out check above now runs before every build.</p>
         </div>

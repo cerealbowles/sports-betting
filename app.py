@@ -8672,6 +8672,123 @@ def nfl_start_sit():
                          any_live=any((lg.get('opponent') or {}).get('live') for lg in leagues))
 
 
+_BEARS_CACHE = {'ts': 0, 'data': None}
+
+
+@app.route('/api/bears')
+def api_bears():
+  """The Bears card on Today: record, last result, and the next (or live)
+  game with our model's win chance when we've stored one. ESPN's team
+  schedule, cached 60s while a game is live and 10 minutes otherwise."""
+  now = time.time()
+  cached = _BEARS_CACHE['data']
+  ttl = 60 if cached and (cached.get('game') or {}).get('state') == 'in' else 600
+  if cached and now - _BEARS_CACHE['ts'] < ttl:
+    return jsonify(cached)
+  import requests as _req
+  try:
+    d = _req.get('https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/chi/schedule', timeout=10).json()
+  except Exception:
+    return jsonify(cached or {})
+  team = d.get('team') or {}
+
+  def score(x):
+    v = x.get('score')
+    return (v or {}).get('displayValue') if isinstance(v, dict) else v
+
+  last, game = None, None
+  for e in d.get('events', []):
+    c = (e.get('competitions') or [{}])[0]
+    st = (c.get('status') or {}).get('type') or {}
+    us = next((x for x in c.get('competitors', []) if (x.get('team') or {}).get('abbreviation') == 'CHI'), None)
+    them = next((x for x in c.get('competitors', []) if x is not us), None)
+    if not us or not them:
+      continue
+    row = {'id': e.get('id'), 'date': e.get('date'), 'state': st.get('state'), 'detail': st.get('shortDetail'),
+           'home': us.get('homeAway') == 'home', 'opp': (them.get('team') or {}).get('abbreviation'),
+           'opp_name': (them.get('team') or {}).get('displayName'),
+           'opp_logo': f"https://a.espncdn.com/i/teamlogos/nfl/500/{((them.get('team') or {}).get('abbreviation') or '').lower()}.png",
+           'us': score(us), 'them': score(them), 'won': us.get('winner'),
+           'href': url_for('nfl_game_detail_page', game_id=e.get('id'))}
+    if st.get('state') == 'post':
+      last = row
+    elif game is None:
+      game = row
+  if game and game['date']:
+    try:
+      kick = datetime.fromisoformat(game['date'].replace('Z', '+00:00')).astimezone(_ET)
+      game['kickoff'] = kick.strftime('%a %b %-d · %-I:%M %p')
+      pred = (GamePrediction.query.filter_by(sport='NFL', game_date=kick.strftime('%Y-%m-%d'))
+              .filter((GamePrediction.home_team == 'Chicago Bears') | (GamePrediction.away_team == 'Chicago Bears'))
+              .first())
+      if pred and pred.home_prob is not None:
+        game['win_prob'] = round(100 * (pred.home_prob if pred.home_team == 'Chicago Bears' else 1 - pred.home_prob))
+    except ValueError:
+      pass
+  data = {'record': team.get('recordSummary'), 'standing': team.get('standingSummary'),
+          'logo': 'https://a.espncdn.com/i/teamlogos/nfl/500/chi.png', 'last': last, 'game': game}
+  _BEARS_CACHE.update(ts=now, data=data)
+  return jsonify(data)
+
+
+@app.route('/api/fantasy/summary')
+def api_fantasy_summary():
+  """One line per ESPN team for Today's fantasy strip. Shares Start/Sit's
+  2-minute league cache, so opening one after the other costs nothing."""
+  import espn_fantasy
+  if not espn_fantasy.config()['leagues']:
+    return jsonify({'configured': False, 'teams': []})
+  season, _ = nfl_api.get_current_week()
+  try:
+    week, leagues = espn_fantasy.load_all(season)
+  except espn_fantasy.LeagueError as e:
+    return jsonify({'configured': True, 'error': str(e), 'teams': []})
+  teams = []
+  for lg in leagues:
+    if lg.get('error'):
+      teams.append({'key': lg['key'], 'error': lg['error']})
+      continue
+    o = lg.get('opponent') or {}
+    teams.append({
+      'key': lg['key'], 'team': lg['team_name'], 'league': lg['name'], 'opp': o.get('name'),
+      'live': o.get('live', False), 'started': o.get('started', False),
+      'my_score': o.get('my_score'), 'opp_score': o.get('opp_score'),
+      'my_proj': o.get('my_proj', lg['proj_best']), 'opp_proj': o.get('proj'),
+      'win': round(100 * o['win_now']) if o.get('win_now') is not None else None,
+      'win_best': round(100 * o['win_best']) if o.get('win_best') is not None else None,
+      'moves': len(lg['swaps']), 'pickups': len(lg.get('pickups') or []),
+      'outs': sum(1 for s in lg['swaps'] if s['out'] and s['out']['out']),
+    })
+  return jsonify({'configured': True, 'week': week, 'teams': teams,
+                  'href': url_for('nfl_start_sit')})
+
+
+@app.route('/api/fantasy/game/<game_id>')
+def api_fantasy_game(game_id):
+  """Your ESPN fantasy players in one NFL game, for the game page."""
+  import espn_fantasy
+  if not espn_fantasy.config()['leagues']:
+    return jsonify({'players': []})
+  season, _ = nfl_api.get_current_week()
+  try:
+    _, leagues = espn_fantasy.load_all(season)
+  except espn_fantasy.LeagueError:
+    return jsonify({'players': []})
+  out = []
+  for lg in leagues:
+    if lg.get('error'):
+      continue
+    starters = {p['id'] for p in lg['starters_now']}
+    for p in lg['players']:
+      if str(p.get('game_id')) == str(game_id):
+        live = p.get('game_state') in ('in', 'post')
+        out.append({'name': p['name'], 'pos': p['position'], 'team': p.get('team'), 'fantasy_team': lg['team_name'],
+                    'starting': p['id'] in starters, 'pts': p.get('actual') if live else None,
+                    'proj': p.get('proj'), 'injury': p.get('injury_label')})
+  out.sort(key=lambda x: (not x['starting'], -(x['proj'] or 0)))
+  return jsonify({'players': out, 'href': url_for('nfl_start_sit')})
+
+
 @app.route('/nfl/simulations')
 def nfl_simulations_page():
   """Shows this week's stored game-simulation results (NflSimResult/

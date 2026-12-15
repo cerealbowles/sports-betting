@@ -95,7 +95,7 @@
             done: '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#E3F3EA"></circle><path d="M7.5 12.5l3 3 6-6.5" stroke="#11703F" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"></path></svg>',
             active: '<span class="dm-pulse dm-loader-dot"></span>',
             wait: '<span class="dm-loader-ring"></span>',
-            fail: '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#FBE7E5"></circle><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="#C62828" stroke-width="2.4" stroke-linecap="round"></path></svg>'
+            fail: '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#FBE7E5"></circle><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="#B3261E" stroke-width="2.4" stroke-linecap="round"></path></svg>'
         }[r.state];
         var status = r.state === 'active' ? 'Loading…' : r.state === 'wait' ? 'In line' : r.status;
         var li = document.createElement('li');

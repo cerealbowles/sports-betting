@@ -560,8 +560,8 @@ document.addEventListener('keydown', function(e) {
       var lp = _axisPoint(cx, cy, lblR, i, N);
       var anchor = Math.abs(lp[0] - cx) < 6 ? 'middle' : (lp[0] < cx ? 'end' : 'start');
       var x = lp[0].toFixed(1), y = lp[1].toFixed(1);
-      svg += '<text x="' + x + '" y="' + y + '" dy="-1" text-anchor="' + anchor + '" fill="#888" font-size="7.5" font-family="system-ui,sans-serif">' + _esc(lbl.t) + '</text>';
-      svg += '<text x="' + x + '" y="' + y + '" dy="8" text-anchor="' + anchor + '" fill="#ccc" font-size="7" font-family="system-ui,sans-serif">' + _esc(lbl.s) + '</text>';
+      svg += '<text x="' + x + '" y="' + y + '" dy="-1" text-anchor="' + anchor + '" fill="#46526B" font-size="7.5" font-family="system-ui,sans-serif">' + _esc(lbl.t) + '</text>';
+      svg += '<text x="' + x + '" y="' + y + '" dy="8" text-anchor="' + anchor + '" fill="#5F6A7D" font-size="7" font-family="system-ui,sans-serif">' + _esc(lbl.s) + '</text>';
     });
 
     svg += '</svg>';
