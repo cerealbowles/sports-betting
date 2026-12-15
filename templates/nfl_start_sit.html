@@ -60,19 +60,34 @@ ESPN_SWID_2={&lt;that login's SWID&gt;}</pre>
     <div class="gd-hero"><div class="gd-kicker">League {{ lg.id }}</div><h1>Couldn't load</h1></div>
     <div class="card gd-setup"><p class="gd-err">{{ lg.error }}</p></div>
     {% else %}
-    {% set n = lg.swaps | length %}
+    {% set n = lg.swaps | length %}{% set o = lg.opponent %}
     <div class="gd-hero">
-        <div class="gd-kicker">Week {{ week }} · {{ lg.name }} · {{ lg.record }}{% if lg.next_kick %} · next kickoff {{ lg.next_kick.strftime('%a %-I:%M') }}{% endif %}</div>
+        <div class="gd-weeknav">
+            {% if week > 1 %}<a href="{{ url_for('nfl_start_sit', week=week - 1) }}" aria-label="Week {{ week - 1 }}">◂</a>{% endif %}
+            <span>Week {{ week }}</span>
+            {% if week < final_week %}<a href="{{ url_for('nfl_start_sit', week=week + 1) }}" aria-label="Week {{ week + 1 }}">▸</a>{% endif %}
+            <span class="gd-kicker">{{ lg.name }} · {{ lg.record }}</span>
+        </div>
+        {% if o and o.started %}
+        {# Game day: the real score leads, then where it's heading. #}
+        <div class="gd-score" aria-label="Score">
+            <div class="me"><span class="lbl">{{ lg.team_name }}</span><span class="big">{{ o.my_score }}</span></div>
+            <div class="dash">{% if o.live %}<span class="gd-livedot">Live</span>{% else %}–{% endif %}</div>
+            <div class="them"><span class="lbl">{{ o.name }}</span><span class="big">{{ o.opp_score }}</span></div>
+        </div>
+        <p>Projected final {{ o.my_now_proj }}–{{ o.proj }}{% if o.weeks | length > 1 %} over weeks {{ o.weeks | join('–') }}{% endif %}. {% if n %}{{ n }} move{{ 's' if n != 1 }} left among players who haven't kicked off.{% endif %}</p>
+        {% else %}
         <h1>{% if n %}<span class="n">{{ n }}</span> lineup move{{ 's' if n != 1 }}{% else %}Lineup set{% endif %}</h1>
-        <p>{{ lg.summary }}</p>
-        {% if lg.opponent %}
+        <p>{{ lg.summary }}{% if lg.next_kick %} Next kickoff {{ lg.next_kick.strftime('%a %-I:%M %p') }}.{% endif %}</p>
+        {% endif %}
+        {% if o %}
         <div class="gd-poss" aria-label="Win chance">
             <div class="gd-poss-row">
-                <div><div class="lbl">Chance you beat {{ lg.opponent.name }}{% if lg.opponent.weeks | length > 1 %} · weeks {{ lg.opponent.weeks | join('–') }}{% endif %}</div>
-                    <div class="big">{{ pct(lg.opponent.win_now) }}{% if lg.opponent.win_best - lg.opponent.win_now >= 0.005 %}<small>→</small><span class="best">{{ pct(lg.opponent.win_best) }}</span>{% endif %}</div></div>
-                <div class="them"><div class="lbl">Projected</div><div class="big sm">{{ lg.opponent.my_proj }}<small>vs</small>{{ lg.opponent.proj }}</div></div>
+                <div><div class="lbl">{{ 'Live chance' if o.started else 'Chance' }} you beat {{ o.name }}{% if o.weeks | length > 1 %} · weeks {{ o.weeks | join('–') }}{% endif %}</div>
+                    <div class="big">{{ pct(o.win_now) }}{% if o.win_best - o.win_now >= 0.005 %}<small>→</small><span class="best">{{ pct(o.win_best) }}</span>{% endif %}</div></div>
+                {% if not o.started %}<div class="them"><div class="lbl">Projected</div><div class="big sm">{{ o.my_proj }}<small>vs</small>{{ o.proj }}</div></div>{% endif %}
             </div>
-            <div class="gd-bar"><i class="best gd-sweep" style="width:{{ pct(lg.opponent.win_best) }}"></i><i class="now" style="width:{{ pct(lg.opponent.win_now) }}"></i><span class="mid"></span></div>
+            <div class="gd-bar"><i class="best gd-sweep" style="width:{{ pct(o.win_best) }}"></i><i class="now" style="width:{{ pct(o.win_now) }}"></i><span class="mid"></span></div>
             <div class="gd-bar-key"><span>White: your lineup now</span><span>Orange: best lineup</span></div>
         </div>
         {% else %}
@@ -83,37 +98,60 @@ ESPN_SWID_2={&lt;that login's SWID&gt;}</pre>
 
     {% if lg.swaps %}
     <div class="gd-sec"><h2>The moves</h2><span>Chance the new starter scores more</span></div>
-    {% for s in lg.swaps %}{% set i, o = s['in'], s.out %}
+    {% for s in lg.swaps %}{% set i, out = s['in'], s.out %}
     <article class="gd-mu">
         <div class="gd-mu-head">
-            {% if i %}<div class="side in"><div class="verb">Start</div><div class="num">{{ '%.1f' | format(i.eff_proj) }}</div><div class="name">{{ i.name }} {{ tags(i) }}</div><div class="meta">{{ i.position }} · {{ meta(i) }}</div></div>{% else %}<div class="side in"><div class="verb">Start</div><div class="name">Nobody eligible</div></div>{% endif %}
+            {% if i %}<div class="side in" data-pid="{{ i.id }}"><div class="verb">Start</div><div class="num">{{ '%.1f' | format(i.eff_proj) }}</div><button type="button" class="gd-pl name">{{ i.name }}</button> {{ tags(i) }}<div class="meta">{{ i.position }} · {{ meta(i) }}</div></div>{% else %}<div class="side in"><div class="verb">Start</div><div class="name">Nobody eligible</div></div>{% endif %}
             <div class="vs">vs</div>
-            {% if o %}<div class="side out"><div class="verb">Bench</div><div class="num">{{ '%.1f' | format(o.eff_proj) }}</div><div class="name">{{ o.name }} {{ tags(o) }}</div><div class="meta">{{ o.position }} · {{ meta(o) }}</div></div>{% endif %}
+            {% if out %}<div class="side out" data-pid="{{ out.id }}"><div class="verb">Bench</div><div class="num">{{ '%.1f' | format(out.eff_proj) }}</div><button type="button" class="gd-pl name">{{ out.name }}</button> {{ tags(out) }}<div class="meta">{{ out.position }} · {{ meta(out) }}</div></div>{% endif %}
         </div>
         {% if s.conf is not none %}{% set c = (s.conf * 100) | round | int %}
-        <div class="gd-h2h{{ ' flip' if s.conf < 0.55 }}{{ ' sure' if s.conf >= 0.995 }}" role="img" aria-label="{{ i.name }} {{ c }}% to score more than {{ o.name }}">
+        <div class="gd-h2h{{ ' flip' if s.conf < 0.55 }}{{ ' sure' if s.conf >= 0.995 }}" role="img" aria-label="{{ i.name }} {{ c }}% to score more than {{ out.name }}">
             <span class="a gd-sweep" style="width:{{ c }}%"><b>{{ 'Certain' if s.conf >= 0.995 else c ~ '%' }}</b></span><span class="b" style="width:{{ 100 - c }}%"><b>{{ 100 - c }}%</b></span>
         </div>
-        {% if i and o and not o.out %}{{ field([(i, 'flip' if s.conf < 0.55 else 'in'), (o, 'out')]) }}{% endif %}
+        {% if i and out and not out.out %}{{ field([(i, 'flip' if s.conf < 0.55 else 'in'), (out, 'out')]) }}{% endif %}
         {% endif %}
         <p class="gd-why"><span class="gd-flag {{ s.tone }}"><b>{{ s.flag }}</b></span>{{ s.why }}</p>
     </article>
     {% endfor %}
     {% endif %}
 
+    <div class="gd-sec"><h2>{{ 'Your lineup' if o and o.started else 'Best lineup' }}</h2><span>{{ 'Points · projected' if o and o.started else 'Projected points' }}</span></div>
+    <div class="gd-box">
+    {% for r in lg.rows %}
+        {% if r.player %}{% set p = r.player %}
+        <div class="gd-row{{ ' new' if r.moved_in }}{{ ' live' if p.game_state == 'in' }}" data-pid="{{ p.id }}">
+            <span class="slot">{{ r.slot_label }}</span>
+            <div class="who">
+                <button type="button" class="gd-pl nm">{{ p.name }}</button> {{ tags(p) }}
+                <div class="meta">{% if p.game_state in ('in', 'post') %}<span class="gd-gs {{ p.game_state }}">{{ p.game_label }}</span> · {{ p.team }} {{ 'vs' if p.home else 'at' }} {{ p.opp }}{% else %}{{ meta(p) }}{% endif %}</div>
+                {% if p.news %}<a class="news" href="{{ p.news.url }}" target="_blank" rel="noopener">{{ p.news.headline }}</a>{% endif %}
+            </div>
+            <span class="pts">{% if p.game_state in ('in', 'post') %}{{ p.actual if p.actual is not none else '0.0' }}<small>{{ 'of ' ~ p.proj if p.game_state == 'post' else '→ ' ~ p.live_pts }}</small>{% else %}{{ p.proj if p.proj is not none else '—' }}{% endif %}</span>
+            <div class="conf">
+                {% if p.locked %}<span>{{ 'Final' if p.game_state == 'post' else 'In progress' if p.game_state == 'in' else 'Locked' }}</span>
+                {% elif r.conf is not none %}<span class="mini{{ ' flip' if r.coin_flip }}"><i style="width:{{ pct(r.conf) }}"></i></span><span>{{ 'Coin flip' if r.coin_flip else pct(r.conf) }} over {{ r.alt.name }}</span>
+                {% else %}<span>No bench option</span>{% endif %}
+            </div>
+        </div>
+        {% else %}
+        <div class="gd-row empty"><span class="slot">{{ r.slot_label }}</span><div class="who"><div class="nm">Empty: no eligible player</div></div></div>
+        {% endif %}
+    {% endfor %}
+    </div>
+
     {% set mw = lg.matchup_weeks %}
     <div class="gd-sec"><h2>Pickups</h2><span>In order: each adds points on top of the one before</span></div>
     {% if lg.pickups %}
     <div class="gd-box">
     {% for k in lg.pickups %}{% set f, d = k.player, k.drop %}
-        <div class="gd-row gd-pick">
+        <div class="gd-row gd-pick" data-pid="{{ f.id }}">
             <span class="slot">{{ f.position }}</span>
             <div class="who">
-                <div class="nm">{{ loop.index }}. Add {{ f.name }} {{ tags(f) }}</div>
+                <div class="nm">{{ loop.index }}. Add <button type="button" class="gd-pl">{{ f.name }}</button> {{ tags(f) }}</div>
                 <div class="meta">{{ meta(f) }}</div>
                 <div class="meta">{% if f.status == 'WAIVERS' %}<span class="gd-tag gold">Waivers</span>{% if f.waiver_at %} clears {{ f.waiver_at.strftime('%a %-I:%M %p') }}{% endif %}{% else %}<span class="gd-tag">Free agent</span>{% endif %}{% if f.owned is not none %} · {{ f.owned | round(1) }}% rostered{% if f.owned_change %} ({{ '%+.1f' | format(f.owned_change) }} this week){% endif %}{% endif %}</div>
                 <div class="drop">Drop {{ d.name }} <span>({{ d.position }}, {{ '%.1f' | format(d.weekly.values() | sum) }} pts left)</span></div>
-                {% if f.news %}<a class="news" href="{{ f.news.url }}" target="_blank" rel="noopener">{{ f.news.headline }}</a>{% endif %}
             </div>
             <span class="pts">+{{ k.gain_matchup }}<small>{% if mw | length > 1 %}wks {{ mw | join('–') }}{% else %}this week{% endif %}</small></span>
             <div class="conf"><span>+{{ k.gain_ros }} over the rest of the season (weeks {{ lg.weeks[0] }}–{{ lg.weeks[-1] }})</span></div>
@@ -129,9 +167,9 @@ ESPN_SWID_2={&lt;that login's SWID&gt;}</pre>
         <summary>Best available by position</summary>
         <div class="gd-box">
         {% for pos, fs in lg.available %}{% for f in fs %}
-            <div class="gd-row">
+            <div class="gd-row" data-pid="{{ f.id }}">
                 <span class="slot">{{ pos if loop.first else '' }}</span>
-                <div class="who"><div class="nm">{{ f.name }} {{ tags(f) }}{% if f.status == 'WAIVERS' %}<span class="gd-tag gold">W</span>{% endif %}</div><div class="meta">{{ meta(f) }}{% if f.owned is not none %} · {{ f.owned | round | int }}% rostered{% endif %}</div></div>
+                <div class="who"><button type="button" class="gd-pl nm">{{ f.name }}</button> {{ tags(f) }}{% if f.status == 'WAIVERS' %}<span class="gd-tag gold">W</span>{% endif %}<div class="meta">{{ meta(f) }}{% if f.owned is not none %} · {{ f.owned | round | int }}% rostered{% endif %}</div></div>
                 <span class="pts">{{ '%.1f' | format(f.matchup_proj) }}<small>{% if mw | length > 1 %}wks {{ mw | join('–') }}{% else %}this week{% endif %}</small></span>
             </div>
         {% endfor %}{% endfor %}
@@ -139,39 +177,14 @@ ESPN_SWID_2={&lt;that login's SWID&gt;}</pre>
     </details>
     {% endif %}
 
-    <div class="gd-sec"><h2>Best lineup</h2><span>Projected points</span></div>
-    <div class="gd-box">
-    {% for r in lg.rows %}
-        {% if r.player %}{% set p = r.player %}
-        <div class="gd-row{{ ' new' if r.moved_in }}">
-            <span class="slot">{{ r.slot_label }}</span>
-            <div class="who">
-                <div class="nm">{{ p.name }} {{ tags(p) }}</div>
-                <div class="meta">{{ meta(p) }}</div>
-                {% if p.news %}<a class="news" href="{{ p.news.url }}" target="_blank" rel="noopener">{{ p.news.headline }}</a>{% endif %}
-            </div>
-            <span class="pts">{% if p.actual is not none and p.locked %}{{ p.actual }}<small>of {{ p.proj }}</small>{% else %}{{ p.proj if p.proj is not none else '—' }}{% endif %}</span>
-            <div class="conf">
-                {% if p.locked %}<span>Game started</span>
-                {% elif r.conf is not none %}<span class="mini{{ ' flip' if r.coin_flip }}"><i style="width:{{ pct(r.conf) }}"></i></span><span>{{ 'Coin flip' if r.coin_flip else pct(r.conf) }} over {{ r.alt.name }}</span>
-                {% else %}<span>No bench option</span>{% endif %}
-            </div>
-        </div>
-        {% else %}
-        <div class="gd-row empty"><span class="slot">{{ r.slot_label }}</span><div class="who"><div class="nm">Empty: no eligible player</div></div></div>
-        {% endif %}
-    {% endfor %}
-    </div>
-
     <details class="gd-bench">
         <summary>Bench and IR <span>{{ lg.bench | length }}</span></summary>
         <div class="gd-box">
         {% for p in lg.bench %}
-            <div class="gd-row">
+            <div class="gd-row" data-pid="{{ p.id }}">
                 <span class="slot">{{ 'IR' if p.slot == 21 else 'BN' }}</span>
-                <div class="who"><div class="nm">{{ p.name }} {{ tags(p) }}</div><div class="meta">{{ p.position }} · {{ meta(p) }}</div>
-                {% if p.news %}<a class="news" href="{{ p.news.url }}" target="_blank" rel="noopener">{{ p.news.headline }}</a>{% endif %}</div>
-                <span class="pts">{{ p.proj if p.proj is not none else '—' }}</span>
+                <div class="who"><button type="button" class="gd-pl nm">{{ p.name }}</button> {{ tags(p) }}<div class="meta">{{ p.position }} · {% if p.game_state in ('in', 'post') %}<span class="gd-gs {{ p.game_state }}">{{ p.game_label }}</span>{% else %}{{ meta(p) }}{% endif %}</div></div>
+                <span class="pts">{% if p.game_state in ('in', 'post') %}{{ p.actual if p.actual is not none else '0.0' }}{% else %}{{ p.proj if p.proj is not none else '—' }}{% endif %}</span>
             </div>
         {% endfor %}
         </div>
@@ -180,10 +193,10 @@ ESPN_SWID_2={&lt;that login's SWID&gt;}</pre>
 </section>
 {% endfor %}
 
+<script type="application/json" id="gd-cards">{{ cards | tojson }}</script>
 <script>
 (function () {
     var tabs = document.querySelectorAll('.gd-teams [role=tab]');
-    if (tabs.length < 2) return;
     function show(t) {
         tabs.forEach(function (x) {
             var on = x === t, panel = document.getElementById(x.getAttribute('aria-controls'));
@@ -193,10 +206,65 @@ ESPN_SWID_2={&lt;that login's SWID&gt;}</pre>
         });
         try { sessionStorage.setItem('gd-team', t.id); } catch (e) {}
     }
-    tabs.forEach(function (t) { t.addEventListener('click', function () { show(t); }); });
-    var start = null;
-    try { start = document.getElementById(sessionStorage.getItem('gd-team')); } catch (e) {}
-    show(start && start.getAttribute('role') === 'tab' ? start : tabs[0]);
+    if (tabs.length > 1) {
+        tabs.forEach(function (t) { t.addEventListener('click', function () { show(t); }); });
+        var start = null;
+        try { start = document.getElementById(sessionStorage.getItem('gd-team')); } catch (e) {}
+        show(start && start.getAttribute('role') === 'tab' ? start : tabs[0]);
+    }
+
+    /* Player card: tap any player to open their card in the shared sheet. */
+    var cards = JSON.parse(document.getElementById('gd-cards').textContent);
+    function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
+    function bars(rows) {
+        var max = Math.max.apply(null, rows.map(function (r) { return Math.max(r.v || 0, r.p || 0); }).concat([10]));
+        return rows.map(function (r) {
+            var w = Math.round((r.v || 0) / max * 100), pw = r.p != null ? Math.round(r.p / max * 100) : null;
+            return '<div class="pc-bar"><span class="wk">' + esc(r.label) + '</span><span class="track"><i class="' + r.cls + '" style="width:' + w + '%"></i>'
+                + (pw != null ? '<b style="left:' + pw + '%" title="Projected ' + esc(r.p) + '"></b>' : '') + '</span><span class="val">' + (r.v == null ? 'DNP' : esc(r.v)) + '</span></div>';
+        }).join('');
+    }
+    function render(c) {
+        var h = '<div class="pc">';
+        h += '<div class="pc-head"><div><div class="pc-meta">' + esc(c.pos) + ' · ' + esc(c.team || 'FA') + (c.opp ? (c.home ? ' vs ' : ' at ') + esc(c.opp) : '') + (c.kickoff ? ' · ' + esc(c.kickoff) : '') + '</div>'
+           + '<h2>' + esc(c.name) + '</h2>'
+           + (c.injury ? '<span class="gd-tag ' + (c.out ? 'red' : 'gold') + '">' + esc(c.injury) + '</span> ' : '') + (c.bye ? '<span class="gd-tag red">Bye</span>' : '') + '</div>'
+           + '<div class="pc-proj"><span class="big">' + (c.actual != null ? esc(c.actual) : esc(c.proj)) + '</span><span>' + (c.actual != null ? esc(c.game) : 'projected · likely ' + esc(c.lo) + '–' + esc(c.hi)) + '</span></div></div>';
+        if (c.matchup) h += '<p class="pc-mu"><span class="gd-grade ' + esc(c.matchup.tone) + '">' + esc(c.matchup.grade) + ' matchup</span> ' + esc(c.matchup.text) + '</p>';
+        if (c.owned != null) h += '<p class="pc-own">' + esc(Math.round(c.owned)) + '% rostered in ESPN leagues' + (c.owned_change ? ' (' + (c.owned_change > 0 ? '+' : '') + esc(c.owned_change.toFixed(1)) + ' this week)' : '') + '</p>';
+        if (c.history.length) h += '<h3>Last ' + c.history.length + ' games</h3><div class="pc-bars">' + bars(c.history.map(function (g) { return {label: 'Wk ' + g.week, v: g.actual, p: g.proj, cls: g.actual != null && g.proj != null && g.actual >= g.proj ? 'up' : 'dn'}; })) + '</div><p class="pc-key">Bar: points scored. Tick: ESPN projection.</p>';
+        if (c.weekly.length > 1) h += '<h3>Coming up</h3><div class="pc-bars">' + bars(c.weekly.map(function (w) { return {label: 'Wk ' + w[0], v: w[1], p: null, cls: 'proj'}; })) + '</div>';
+        if (c.news.length) h += '<h3>News</h3><ul class="pc-news">' + c.news.map(function (n) { return '<li><a href="' + esc(n.url) + '" target="_blank" rel="noopener">' + esc(n.headline) + '</a><span>' + esc(n.when) + '</span></li>'; }).join('') + '</ul>';
+        if (c.espn) h += '<a class="gd-btn-espn" href="' + esc(c.espn) + '" target="_blank" rel="noopener">Full profile on ESPN ↗</a>';
+        return h + '</div>';
+    }
+    document.addEventListener('click', function (e) {
+        if (e.target.closest('a')) return;
+        var host = e.target.closest('[data-pid]');
+        if (!host || !host.closest('.gd-team')) return;
+        var c = cards[host.getAttribute('data-pid')];
+        var body = document.getElementById('gameDetailsSheetBody'), overlay = document.getElementById('gameDetailsOverlay');
+        if (!c || !body || !overlay) return;
+        body.innerHTML = render(c);
+        overlay.style.display = 'flex';
+        overlay.offsetHeight;
+        overlay.classList.add('open');
+        document.body.style.overflow = 'hidden';
+    });
+
+    {% if any_live %}
+    /* Live games: refresh every minute while the page is visible, keeping your place. */
+    try {
+        var y = sessionStorage.getItem('gd-live-y');
+        if (y !== null) { sessionStorage.removeItem('gd-live-y'); requestAnimationFrame(function () { window.scrollTo(0, +y); }); }
+    } catch (e) {}
+    setInterval(function () {
+        var open = document.getElementById('gameDetailsOverlay');
+        if (document.visibilityState !== 'visible' || (open && open.classList.contains('open'))) return;
+        try { sessionStorage.setItem('gd-live-y', String(window.scrollY)); } catch (e) {}
+        location.reload();
+    }, 60000);
+    {% endif %}
 }());
 </script>
 {% endif %}

@@ -8596,8 +8596,8 @@ def nfl_start_sit():
       f['waiver_at'] = (datetime.fromtimestamp(f['waiver_ms'] / 1000, timezone.utc).astimezone(_ET)
                         if f.get('waiver_ms') else None)
   profile = _nfl_league_defense_profile(season) if players else {}
-  since = (datetime.now(timezone.utc) - timedelta(days=4)).strftime('%Y-%m-%d')
-  news = {}
+  since = (datetime.now(timezone.utc) - timedelta(days=7)).strftime('%Y-%m-%d')
+  news = defaultdict(list)
   ids = {str(p['id']) for p in players}
   if ids:
     for n in (NewsSentiment.query.filter(NewsSentiment.sport == 'NFL', NewsSentiment.player_id.in_(ids),
@@ -8606,14 +8606,35 @@ def nfl_start_sit():
       # The feed tags every player an article mentions anywhere; only keep
       # headlines that are actually about this player.
       last = (n.player_name or '').replace(' Jr.', '').replace(' III', '').replace(' II', '').split(' ')[-1]
-      if last and last.lower() in (n.headline or '').lower():
-        news.setdefault(n.player_id, n)
+      if last and last.lower() in (n.headline or '').lower() and len(news[n.player_id]) < 3:
+        news[n.player_id].append(n)
+  cards = {}
   for p in players:
     p['matchup'] = (_nfl_build_matchup_card(profile, str(p['opp_id']), p['position'])
                     if p['opp_id'] and p['position'] in ('QB', 'RB', 'WR', 'TE') else None)
-    p['news'] = news.get(str(p['id']))
+    p['news_all'] = news.get(str(p['id']), [])
+    p['news'] = p['news_all'][0] if p['news_all'] else None
     p['kickoff'] = (datetime.fromtimestamp(p['kickoff_ms'] / 1000, timezone.utc).astimezone(_ET)
                     if p['kickoff_ms'] else None)
+    m = p['matchup']
+    # Everything the tap-to-open player card shows, embedded in the page so it opens instantly.
+    cards[str(p['id'])] = {
+      'name': p['name'], 'pos': p['position'], 'team': p.get('team'), 'opp': p.get('opp'), 'home': p.get('home'),
+      'kickoff': p['kickoff'].strftime('%a %-I:%M %p') if p['kickoff'] else None,
+      'injury': p.get('injury_label'), 'out': p.get('out'), 'bye': p.get('bye'),
+      'proj': round(p['eff_proj'], 1), 'lo': p.get('lo'), 'hi': p.get('hi'),
+      'game': p.get('game_label') if p.get('game_state') in ('in', 'post') else None,
+      'actual': p.get('actual') if p.get('game_state') in ('in', 'post') else None,
+      'weekly': [[w, round(v, 1)] for w, v in sorted((p.get('weekly') or {}).items())],
+      'history': p.get('history') or [],
+      'owned': p.get('owned'), 'owned_change': p.get('owned_change'),
+      'matchup': ({'grade': m['grade'], 'tone': m['tone'],
+                   'text': f"{p.get('opp')} allows {m['pct']:+.0f}% {m['label']} vs league average ({m['rank_label']} fewest)"}
+                  if m else None),
+      'news': [{'headline': n.headline, 'url': n.url, 'when': n.published_at.strftime('%a %b %-d') if n.published_at else ''}
+               for n in p['news_all']],
+      'espn': espn_fantasy.PLAYER_URL.format(id=p['id']) if p['id'] and int(p['id']) > 0 else None,
+    }
   for lg in leagues:
     for r in lg.get('rows', []):
       r['call'], r['tone'] = _start_sit_call(r.get('conf'))
@@ -8645,8 +8666,10 @@ def nfl_start_sit():
       kicks = [p['kickoff'] for p in lg['starters_best'] if p.get('kickoff') and not p['locked']]
       lg['next_kick'] = min(kicks) if kicks else None
 
+  final = max([lg['weeks'][-1] for lg in leagues if lg.get('weeks')] or [week or 18])
   return render_template('nfl_start_sit.html', configured=bool(cfg['leagues']), leagues=leagues,
-                         week=week, season=season, error=error)
+                         week=week, season=season, error=error, cards=cards, final_week=final,
+                         any_live=any((lg.get('opponent') or {}).get('live') for lg in leagues))
 
 
 @app.route('/nfl/simulations')
@@ -9206,14 +9229,22 @@ def nfl_players():
   games = week_ctx['games']
 
   pool = nfl_fantasy.build_player_pool(games) if games else []
+  # One number across the app: ESPN's projection under your league's scoring
+  # (what Start/Sit uses), not this app's FanDuel-scored model, which tested
+  # no better. The DFS Lab keeps its own FanDuel numbers.
+  import espn_fantasy
+  espn = espn_fantasy.week_projections(week_ctx['season'], week_ctx['week']) if pool else {}
+  for p in pool:
+    p['espn'] = espn.get(espn_fantasy.espn_id(p['id']))
+  rank_key = lambda p: (p['espn'] is not None, p['espn'] if p['espn'] is not None else p['projection'])
   by_position = defaultdict(list)
   for p in pool:
     by_position[p['position']].append(p)
   for players in by_position.values():
-    players.sort(key=lambda p: p['projection'], reverse=True)
+    players.sort(key=rank_key, reverse=True)
     for i, p in enumerate(players, start=1):
       p['position_rank'] = i
-  pool.sort(key=lambda p: p['projection'], reverse=True)
+  pool.sort(key=rank_key, reverse=True)
 
   resp = make_response(render_template('nfl_players.html', week_ctx=week_ctx, subnav_sport='NFL', pool=pool))
   return _set_last_sport_cookie(resp, 'NFL')
@@ -9277,6 +9308,9 @@ def nfl_player_detail(player_id):
   since nfl_stats_db.get_player_gamelog_db() has nothing to return for a
   team defense."""
   week = request.args.get('week', type=int)
+  if request.headers.get('Sec-Fetch-Mode') == 'navigate':
+    # Opened directly (not fetched into the sheet): show it on its page.
+    return redirect(url_for('nfl_players', player=player_id, week=week))
   week_ctx = nfl_api.build_week_games_light(week)
   games = week_ctx['games']
 
@@ -9284,6 +9318,8 @@ def nfl_player_detail(player_id):
   player = next((p for p in pool if p['id'] == player_id), None)
   if player is None:
     return render_template('_nfl_player_detail.html', player=None)
+  import espn_fantasy
+  player['espn'] = espn_fantasy.week_projections(week_ctx['season'], week_ctx['week']).get(espn_fantasy.espn_id(player_id))
 
   same_position = sorted((p for p in pool if p['position'] == player['position']),
                           key=lambda p: p['projection'], reverse=True)
@@ -9776,7 +9812,7 @@ def _build_nfl_matchup_board(day=None):
     k0, k1 = datetime.fromisoformat(kicks[0]), datetime.fromisoformat(kicks[-1])
     span = k0.strftime('%-I:%M') + ('' if k0 == k1 else '–' + k1.strftime('%-I:%M %p'))
   try:
-    day_title = datetime.strptime(day, '%Y-%m-%d').strftime('%A, %B %-d').upper()
+    day_title = datetime.strptime(day, '%Y-%m-%d').strftime('%A, %B %-d')
   except ValueError:
     day_title = day
 

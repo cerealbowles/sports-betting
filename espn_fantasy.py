@@ -27,6 +27,8 @@ from datetime import datetime, timezone
 import requests
 
 API = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}'
+SCOREBOARD = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard'
+PLAYER_URL = 'https://www.espn.com/nfl/player/_/id/{id}'
 LEAGUE_URL = 'https://fantasy.espn.com/football/team?leagueId={league}&teamId={team}'
 
 SLOT_LABELS = {0: 'QB', 2: 'RB', 3: 'RB/WR', 4: 'WR', 5: 'WR/TE', 6: 'TE', 7: 'OP',
@@ -51,7 +53,7 @@ COIN_FLIP = 0.55   # below this a start/sit call is a coin flip
 
 _cache = {}
 _cache_lock = threading.Lock()
-_TTL = {'league': 300, 'schedule': 6 * 3600, 'season': 3600}
+_TTL = {'league': 300, 'live': 45, 'schedule': 6 * 3600, 'season': 3600}
 
 
 class LeagueError(Exception):
@@ -137,18 +139,70 @@ def pro_schedule(season):
     return out
 
 
-def fetch_league(league_id, season, week, cookies):
+def fetch_league(league_id, season, week, cookies, ttl=None):
     params = [('view', v) for v in ('mTeam', 'mRoster', 'mSettings', 'mMatchupScore')]
     params.append(('scoringPeriodId', week))
     return _get(f"{API.format(season=season)}/segments/0/leagues/{league_id}", params,
-                f'league_{season}_{league_id}_{week}', _TTL['league'], cookies)
+                f'league_{season}_{league_id}_{week}', ttl or _TTL['league'], cookies)
 
 
-def fetch_players(league_id, season, weeks, cookies, free_agents=False, ids=None, limit=150):
+def game_states(season, week):
+    """{game_id: {'state': 'pre'|'in'|'post', 'label', 'frac_left'}} for the
+    week's NFL games from ESPN's scoreboard (45s cache). frac_left is the
+    share of regulation still to play, for pro-rating in-game projections."""
+    try:
+        data = _get(SCOREBOARD, {'seasontype': 2, 'week': week, 'dates': season},
+                    f'scoreboard_{season}_{week}', _TTL['live'])
+    except LeagueError:
+        return {}
+    out = {}
+    for ev in (data or {}).get('events', []):
+        st = ((ev.get('competitions') or [{}])[0].get('status') or ev.get('status') or {})
+        typ = st.get('type') or {}
+        state = typ.get('state', 'pre')
+        period, clock = st.get('period') or 0, st.get('displayClock') or '0:00'
+        frac = 1.0
+        if state == 'post':
+            frac = 0.0
+        elif state == 'in':
+            try:
+                mins, secs = (int(x) for x in clock.split(':'))
+            except ValueError:
+                mins, secs = 0, 0
+            if period > 4:
+                frac = 0.03
+            else:
+                frac = max(0.0, (60 - ((period - 1) * 15 + (15 - mins - secs / 60))) / 60)
+        label = typ.get('shortDetail') or typ.get('detail') or ''
+        out[str(ev.get('id'))] = {'state': state, 'label': label, 'frac_left': round(frac, 3)}
+    return out
+
+
+def _attach_live(players, states):
+    """Live points for this week: actual so far plus the projection pro-rated
+    by time left; uncertainty shrinks the same way. Players whose game hasn't
+    started keep their projection."""
+    for p in players:
+        st = states.get(str(p.get('game_id'))) or {'state': 'pre', 'label': '', 'frac_left': 1.0}
+        actual = p.get('actual') or 0.0
+        if p['out']:
+            pts, f = 0.0, 0.0
+        elif st['state'] == 'post':
+            pts, f = actual, 0.0
+        elif st['state'] == 'in':
+            pts, f = actual + p['eff_proj'] * st['frac_left'], st['frac_left']
+        else:
+            pts, f = p['eff_proj'], 1.0
+        p['game_state'], p['game_label'] = st['state'], st['label']
+        p['live_pts'], p['live_sd_factor'] = round(pts, 1), math.sqrt(f)
+
+
+def fetch_players(league_id, season, weeks, cookies, free_agents=False, ids=None, limit=150, period=None):
     """kona_player_info for this league (so appliedTotal uses its scoring),
-    with ESPN's weekly projections for every week in `weeks`: free agents and
-    waiver players (free_agents=True) or the given player ids."""
-    flt = {'filterStatsForSplitTypeIds': {'value': [1]}, 'filterStatsForSourceIds': {'value': [1]},
+    with ESPN's weekly projections and actual points for every week in
+    `weeks`: free agents and waiver players (free_agents=True), the given
+    player ids, or (neither) the most-rostered players league-wide."""
+    flt = {'filterStatsForSplitTypeIds': {'value': [1]}, 'filterStatsForSourceIds': {'value': [0, 1]},
            'filterStatsForScoringPeriodIds': {'value': list(weeks)}, 'limit': limit,
            'sortPercOwned': {'sortPriority': 1, 'sortAsc': False}}
     if free_agents:
@@ -157,9 +211,46 @@ def fetch_players(league_id, season, weeks, cookies, free_agents=False, ids=None
         flt['filterIds'] = {'value': sorted(ids)}
     hdr = json.dumps({'players': flt}, sort_keys=True)
     data = _get(f"{API.format(season=season)}/segments/0/leagues/{league_id}",
-                [('view', 'kona_player_info'), ('scoringPeriodId', weeks[0])],
+                [('view', 'kona_player_info'), ('scoringPeriodId', period or weeks[-1])],
                 f'players_{season}_{league_id}_{hdr}', _TTL['league'], cookies, {'X-Fantasy-Filter': hdr})
     return (data or {}).get('players', [])
+
+
+def week_projections(season, week):
+    """{ESPN player id: projected points} for `week`, for the ~700 most-
+    rostered players: scored with your first league's settings when one is
+    configured (so it matches Start/Sit), else ESPN's standard PPR. D/ST ids
+    are ESPN's negative team ids (-16000 - team id)."""
+    cfg = config()
+    flt = {'filterStatsForSplitTypeIds': {'value': [1]}, 'filterStatsForSourceIds': {'value': [1]},
+           'filterStatsForScoringPeriodIds': {'value': [week]}, 'limit': 700,
+           'sortPercOwned': {'sortPriority': 1, 'sortAsc': False}}
+    try:
+        if cfg['leagues']:
+            lid = cfg['leagues'][0]
+            players = fetch_players(lid, season, [week], cfg['cookies_for'].get(lid), limit=700, period=week)
+        else:
+            hdr = json.dumps({'players': flt}, sort_keys=True)
+            data = _get(f"{API.format(season=season)}/segments/0/leaguedefaults/3",
+                        [('view', 'kona_player_info'), ('scoringPeriodId', week)],
+                        f'public_proj_{season}_{week}', _TTL['league'], None, {'X-Fantasy-Filter': hdr})
+            players = (data or {}).get('players', [])
+    except LeagueError:
+        return {}
+    out = {}
+    for e in players:
+        pts = _week_points(e.get('player') or {}, season, week, 1)
+        if pts is not None:
+            out[e['player']['id']] = round(pts, 1)
+    return out
+
+
+def espn_id(pool_id):
+    """This app's NFL pool id ('<athlete id>' or 'DST_<team id>') -> ESPN's."""
+    pool_id = str(pool_id)
+    if pool_id.startswith('DST_'):
+        return -(16000 + int(pool_id[4:]))
+    return int(pool_id) if pool_id.lstrip('-').isdigit() else None
 
 
 def _team_name(team):
@@ -204,6 +295,8 @@ def parse_roster(team, season, week, schedule, now_ms):
             'home': game.get('home') if game else None,
             'game_id': game.get('game_id') if game else None,
             'kickoff_ms': kickoff,
+            'owned': (p.get('ownership') or {}).get('percentOwned'),
+            'owned_change': (p.get('ownership') or {}).get('percentChange'),
         })
     for p in players:
         # Likely range, 10th-90th percentile of the same normal beat_prob uses.
@@ -325,6 +418,22 @@ def _weekly(player, season, weeks, schedule):
     return {w: (0.0 if w not in games else (_week_points(player, season, w, 1) or 0.0)) for w in weeks}
 
 
+def _history(player, season, week, schedule, n=6):
+    """The player's last `n` games before `week`: [{week, actual, proj}]
+    (bye weeks skipped; actual None if ESPN has no line, i.e. didn't play)."""
+    games = schedule.get(player.get('proTeamId'), {}).get('games', {})
+    out = []
+    for w in range(week - 1, 0, -1):
+        if w not in games:
+            continue
+        a, pr = _week_points(player, season, w, 0), _week_points(player, season, w, 1)
+        out.append({'week': w, 'actual': round(a, 1) if a is not None else None,
+                    'proj': round(pr, 1) if pr is not None else None})
+        if len(out) == n:
+            break
+    return out[::-1]
+
+
 def best_lineup(cands, slot_counts):
     """(total, chosen) for the best lineup from cands = [(player, pts)], each
     player dict carrying 'eligible'. Fills single-position slots first, then
@@ -359,6 +468,7 @@ def _fa_view(e, season, week, weeks, schedule, now_ms):
         weekly[week] = 0.0          # this week's game already started: no help now
     own = p.get('ownership') or {}
     wpd = e.get('waiverProcessDate')
+    history = _history(p, season, week, schedule)
     return {
         'id': p.get('id'), 'name': p.get('fullName', '?'), 'position': POSITIONS.get(p.get('defaultPositionId')),
         'team': pro.get('abbrev'), 'pro_team_id': p.get('proTeamId'),
@@ -370,6 +480,7 @@ def _fa_view(e, season, week, weeks, schedule, now_ms):
         'status': (e.get('status') or 'FREEAGENT').upper(),
         'waiver_ms': wpd if (e.get('status') or '').upper() == 'WAIVERS' else None,
         'owned': own.get('percentOwned'), 'owned_change': own.get('percentChange'),
+        'history': history,
     }
 
 
@@ -463,18 +574,21 @@ def load_league(league_id, season, week, cfg, schedule, now_ms=None, pickups=Tru
     pickups=False skips the free-agent read and pickup search (the alert job
     only needs lineups). Full results are reused for _VIEW_TTL seconds."""
     key = (league_id, season, week, pickups)
+    states = game_states(season, week) if now_ms is None else {}
+    live = any(st['state'] == 'in' for st in states.values())
     hit = _VIEW_CACHE.get(key) if now_ms is None else None
-    if hit and time.time() - hit[0] < _VIEW_TTL:
+    if hit and time.time() - hit[0] < (40 if live else _VIEW_TTL):
         return hit[1]
-    views = _load_league(league_id, season, week, cfg, schedule, now_ms, pickups)
+    views = _load_league(league_id, season, week, cfg, schedule, now_ms, pickups, states, live)
     if now_ms is None:
         _VIEW_CACHE[key] = (time.time(), views)
     return views
 
 
-def _load_league(league_id, season, week, cfg, schedule, now_ms, pickups):
+def _load_league(league_id, season, week, cfg, schedule, now_ms, pickups, states=None, live=False):
     now_ms = now_ms if now_ms is not None else int(datetime.now(timezone.utc).timestamp() * 1000)
-    raw = fetch_league(league_id, season, week, cfg['cookies_for'].get(league_id))
+    raw = fetch_league(league_id, season, week, cfg['cookies_for'].get(league_id),
+                       ttl=_TTL['live'] if live else None)
     settings = raw.get('settings') or {}
     slot_counts = {int(k): v for k, v in ((settings.get('rosterSettings') or {}).get('lineupSlotCounts') or {}).items()
                    if v and int(k) not in BENCH_SLOTS}
@@ -493,15 +607,17 @@ def _load_league(league_id, season, week, cfg, schedule, now_ms, pickups):
         for team in [t] + [x for x in teams if x['id'] == opp_id]:
             ids |= {(e.get('playerPoolEntry') or {}).get('player', {}).get('id') for e in (team.get('roster') or {}).get('entries', [])}
     cookies = cfg['cookies_for'].get(league_id)
+    season_weeks = list(range(1, max(week, final) + 1))
     try:
-        future = {e['player']['id']: e['player'] for e in fetch_players(league_id, season, weeks, cookies, ids=ids - {None})}
+        future = {e['player']['id']: e['player']
+                  for e in fetch_players(league_id, season, season_weeks, cookies, ids=ids - {None}, period=week)}
         fas = [_fa_view(e, season, week, weeks, schedule, now_ms)
-               for e in fetch_players(league_id, season, weeks, cookies, free_agents=True)] if pickups else []
+               for e in fetch_players(league_id, season, season_weeks, cookies, free_agents=True, period=week)] if pickups else []
     except LeagueError:
         future, fas = {}, []
     fas = [f for f in fas if f['eligible'] and f['position']]
     return [_team_view(raw, settings, slot_counts, teams, t, league_id, season, week, schedule, now_ms,
-                       weeks, future, fas) for t in mine]
+                       weeks, future, fas, states or {}) for t in mine]
 
 
 def _attach_weekly(players, season, week, weeks, schedule, future):
@@ -510,36 +626,40 @@ def _attach_weekly(players, season, week, weeks, schedule, future):
     for p in players:
         f = future.get(p['id'])
         p['weekly'] = _weekly(f, season, weeks, schedule) if f else {w: 0.0 for w in weeks}
+        p['history'] = _history(f, season, week, schedule) if f else []
         if p['injury'] in ('INJURY_RESERVE', 'SUSPENSION'):
             p['weekly'] = {w: 0.0 for w in weeks}
         p['weekly'][week] = p['eff_proj']
 
 
 def _matchup_total(players, current_lineup, week, matchup_weeks, slot_counts, played):
-    """(projected points, sd) for the rest of this matchup: weeks already
-    played count their real points; this week uses `current_lineup` if given
-    (else the best lineup); later weeks assume the best lineup."""
+    """(projected points, sd) for the whole matchup: weeks already played
+    count their real points; this week uses `current_lineup` with live points
+    (actual so far + pro-rated projection); later weeks assume the best
+    lineup."""
     pts, var = 0.0, 0.0
     for w in matchup_weeks:
         if w < week:
             pts += played.get(w, 0.0)
             continue
-        if w == week and current_lineup is not None:
-            chosen = [(p, p['eff_proj']) for p in current_lineup]
-        else:
-            chosen = best_lineup([(p, p['weekly'][w]) for p in players], slot_counts)[1]
-        for p, v in chosen:
+        if w == week:
+            for p in current_lineup:
+                pts += p.get('live_pts', p['eff_proj'])
+                var += (sd(p) * p.get('live_sd_factor', 1.0)) ** 2
+            continue
+        for p, v in best_lineup([(p, p['weekly'][w]) for p in players], slot_counts)[1]:
             pts += v
             var += sd({'position': p['position'], 'eff_proj': v, 'out': v == 0}) ** 2
     return pts, math.sqrt(var)
 
 
 def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week, schedule, now_ms,
-               weeks=None, future=None, fas=None):
-    weeks, future, fas = weeks or [week], future or {}, fas or []
+               weeks=None, future=None, fas=None, states=None):
+    weeks, future, fas, states = weeks or [week], future or {}, fas or [], states or {}
     players = parse_roster(mine, season, week, schedule, now_ms)
     decisions = build_decisions(players, slot_counts)
     _attach_weekly(players, season, week, weeks, schedule, future)
+    _attach_live(players, states)
 
     opp = None
     opp_id, matchup_weeks, played = _matchup(raw, mine['id'], week)
@@ -548,12 +668,22 @@ def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week,
     if opp_team:
         opp_players = parse_roster(opp_team, season, week, schedule, now_ms)
         _attach_weekly(opp_players, season, week, weeks, schedule, future)
+        _attach_live(opp_players, states)
         opp_starters = [p for p in opp_players if p['slot'] not in BENCH_SLOTS]
         o_pts, o_sd = _matchup_total(opp_players, opp_starters, week, matchup_weeks, slot_counts, played.get(opp_id, {}))
         now_pts, now_sd = _matchup_total(players, decisions['starters_now'], week, matchup_weeks, slot_counts, played.get(mine['id'], {}))
-        best_pts, best_sd = _matchup_total(players, None, week, matchup_weeks, slot_counts, played.get(mine['id'], {}))
+        best_pts, best_sd = _matchup_total(players, decisions['starters_best'], week, matchup_weeks, slot_counts, played.get(mine['id'], {}))
         cdf = lambda d, s: 0.5 * (1 + math.erf(d / (s or 1.0) / math.sqrt(2)))
+        started = lambda ps: [p for p in ps if p.get('game_state') in ('in', 'post')]
         opp = {'name': _team_name(opp_team), 'proj': round(o_pts, 1), 'my_proj': round(best_pts, 1),
+               'my_now_proj': round(now_pts, 1),
+               # Real points scored so far this matchup (earlier weeks + games played this week).
+               'my_score': round(sum(played.get(mine['id'], {}).get(w, 0) for w in matchup_weeks if w < week)
+                                 + sum(p.get('actual') or 0 for p in started(decisions['starters_now'])), 1),
+               'opp_score': round(sum(played.get(opp_id, {}).get(w, 0) for w in matchup_weeks if w < week)
+                                  + sum(p.get('actual') or 0 for p in started(opp_starters)), 1),
+               'live': any(p.get('game_state') == 'in' for p in decisions['starters_now'] + opp_starters),
+               'started': any(p.get('game_state') in ('in', 'post') for p in decisions['starters_now'] + opp_starters),
                'weeks': matchup_weeks,
                'win_now': cdf(now_pts - o_pts, math.hypot(now_sd, o_sd)),
                'win_best': cdf(best_pts - o_pts, math.hypot(best_sd, o_sd))}

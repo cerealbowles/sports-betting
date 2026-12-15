@@ -12,18 +12,18 @@
 {% set _sp_list = [('MLB','mlb_schedule'), ('NHL','nhl_schedule'), ('NFL','nfl_schedule'), ('CFB','cfb_schedule'), ('NBA','nba_schedule'), ('WNBA','wnba_schedule'), ('CBB','cbb_schedule')] %}
 {% set _sport_tools = {
     'NFL': [
-        ('schedule', '🏈 Schedule', 'nfl_schedule'),
-        ('fantasy', '🏆 Fantasy', 'nfl_start_sit'),
-        ('simulations', '🎲 Simulations', 'nfl_simulations_page'),
-        ('defense', '🛡️ Defense', 'nfl_defense_page'),
+        ('schedule', 'Schedule', 'nfl_schedule'),
+        ('fantasy', 'Fantasy', 'nfl_start_sit'),
+        ('simulations', 'Simulations', 'nfl_simulations_page'),
+        ('defense', 'Defense', 'nfl_defense_page'),
     ],
     'NBA': [
-        ('schedule', '🏀 Schedule', 'nba_schedule'),
-        ('simulations', '🎲 Simulations', 'nba_simulations_page'),
+        ('schedule', 'Schedule', 'nba_schedule'),
+        ('simulations', 'Simulations', 'nba_simulations_page'),
     ],
     'CBB': [
-        ('schedule', '🏀 Schedule', 'cbb_schedule'),
-        ('ratings', '📈 Ratings', 'cbb_ratings_page'),
+        ('schedule', 'Schedule', 'cbb_schedule'),
+        ('ratings', 'Ratings', 'cbb_ratings_page'),
     ],
 } %}
 {% set _tools = _sport_tools.get(current_sport, []) %}
@@ -34,7 +34,7 @@
 {% endfor %}
 </div>
 {% if _tools|length <= 1 %}
-<a href="{{ url_for('model_performance', sport=current_sport) }}" class="sport-chip" style="text-decoration:none;">📊 Model</a>
+<a href="{{ url_for('model_performance', sport=current_sport) }}" class="sport-chip" style="text-decoration:none;">Model</a>
 {% endif %}
 </div>
 {% if _tools|length > 1 %}

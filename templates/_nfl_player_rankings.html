@@ -51,23 +51,24 @@
             <th>Pos</th>
             <th class="plyr-sort-th" data-sort-key="team">Team <span class="plyr-sort-arrow"></span></th>
             <th>Opp</th>
-            <th class="plyr-sort-th" data-sort-key="proj">Proj Pts <span class="plyr-sort-arrow"></span></th>
+            <th class="plyr-sort-th" data-sort-key="proj">{{ 'ESPN proj' if pool and pool[0].espn is defined else 'Proj pts' }} <span class="plyr-sort-arrow"></span></th>
         </tr>
         </thead>
         <tbody id="plyr-tbody">
         {% for p in pool %}
-        <tr data-position="{{ p.position }}" data-name="{{ p.name|lower }}" data-team="{{ p.team|lower }}" data-rank="{{ p.position_rank }}" data-proj="{{ p.projection }}">
+        <tr data-position="{{ p.position }}" data-name="{{ p.name|lower }}" data-team="{{ p.team|lower }}" {% set val = p.espn if p.espn is defined else p.projection %}data-rank="{{ p.position_rank }}" data-proj="{{ val if val is not none else -1 }}">
             <td><span class="plyr-rank-badge">{{ p.position }}{{ p.position_rank }}</span></td>
             <td><button type="button" class="plyr-name-link" onclick="openPlayerDetail('{{ p.id }}', {{ week_ctx.week }})">{{ p.name }}</button></td>
             <td><span class="dfs-slot-badge">{{ p.position }}</span></td>
             <td>{{ p.team }}</td>
             <td>{{ p.opponent }}</td>
-            <td>{{ p.projection }}</td>
+            <td>{{ val if val is not none else '—' }}</td>
         </tr>
         {% endfor %}
         </tbody>
     </table>
     <p id="plyr-empty" class="plyr-empty" hidden>No players match your filters.</p>
+    <button type="button" class="gy-btn plyr-more" id="plyr-more" onclick="plyrToggleAll()" hidden>Show all</button>
 </div>
 
 {% endif %}
@@ -81,21 +82,32 @@ function plyrFilterPos(pos, btn) {
     btn.classList.add('sport-chip-active');
     plyrApplyFilters();
 }
+// Long tables show the top 50 (in the current sort) until "Show all";
+// a search always shows every match.
+var plyrAll = false;
 function plyrApplyFilters() {
     var searchEl = document.getElementById('plyr-search');
     var q = searchEl ? searchEl.value.toLowerCase().trim() : '';
     var rows = document.querySelectorAll('#plyr-tbody tr');
-    var visible = 0;
+    var visible = 0, matched = 0;
     rows.forEach(function(row) {
         var matchesPos = plyrPos === 'ALL' || row.getAttribute('data-position') === plyrPos;
         var matchesSearch = !q || row.dataset.name.indexOf(q) !== -1 || row.dataset.team.indexOf(q) !== -1;
-        var show = matchesPos && matchesSearch;
+        var match = matchesPos && matchesSearch;
+        if (match) matched++;
+        var show = match && (plyrAll || q || matched <= 50);
         row.style.display = show ? '' : 'none';
         if (show) visible++;
     });
     var empty = document.getElementById('plyr-empty');
-    if (empty) empty.hidden = visible !== 0;
+    if (empty) empty.hidden = matched !== 0;
+    var more = document.getElementById('plyr-more');
+    if (more) {
+        more.hidden = q || matched <= 50;
+        more.textContent = plyrAll ? 'Show top 50' : 'Show all ' + matched;
+    }
 }
+function plyrToggleAll() { plyrAll = !plyrAll; plyrApplyFilters(); }
 
 /* ── Click-to-sort columns ── */
 (function() {
@@ -115,6 +127,7 @@ function plyrApplyFilters() {
             return ((parseFloat(av) || 0) - (parseFloat(bv) || 0)) * sortDir;
         });
         rows.forEach(function(row) { tbody.appendChild(row); });
+        if (typeof plyrApplyFilters === 'function') plyrApplyFilters();
         ths.forEach(function(th) {
             var arrow = th.querySelector('.plyr-sort-arrow');
             if (th.dataset.sortKey === sortKey) {

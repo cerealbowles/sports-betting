@@ -230,6 +230,38 @@ class TestEspnFantasy(unittest.TestCase):
         self.assertAlmostEqual(lg['opponent']['proj'], 36.0, places=1)       # 18 + 18
         self.assertEqual(lg['matchup_weeks'], [15, 16])
 
+    def test_game_states_parse_clock(self):
+        board = {'events': [
+            {'id': 1, 'competitions': [{'status': {'period': 3, 'displayClock': '7:30', 'type': {'state': 'in', 'shortDetail': '7:30 - 3rd'}}}]},
+            {'id': 2, 'competitions': [{'status': {'period': 4, 'displayClock': '0:00', 'type': {'state': 'post', 'shortDetail': 'Final'}}}]},
+            {'id': 3, 'competitions': [{'status': {'period': 0, 'displayClock': '0:00', 'type': {'state': 'pre', 'shortDetail': '12/20 - 1:00 PM'}}}]},
+        ]}
+        with mock.patch.object(ef, '_get', return_value=board):
+            st = ef.game_states(SEASON, WEEK)
+        self.assertAlmostEqual(st['1']['frac_left'], 22.5 / 60, places=3)   # 37.5 min played
+        self.assertEqual(st['2']['frac_left'], 0.0)
+        self.assertEqual(st['3']['state'], 'pre')
+        self.assertEqual(st['1']['label'], '7:30 - 3rd')
+
+    def test_live_points(self):
+        live = {'eff_proj': 20.0, 'actual': 8.0, 'out': False, 'game_id': '1', 'position': 'WR'}
+        done = {'eff_proj': 20.0, 'actual': 31.0, 'out': False, 'game_id': '2', 'position': 'WR'}
+        later = {'eff_proj': 20.0, 'actual': None, 'out': False, 'game_id': '3', 'position': 'WR'}
+        states = {'1': {'state': 'in', 'label': 'Half', 'frac_left': 0.5},
+                  '2': {'state': 'post', 'label': 'Final', 'frac_left': 0.0}}
+        ef._attach_live([live, done, later], states)
+        self.assertEqual(live['live_pts'], 18.0)          # 8 scored + 20 * 0.5 still to come
+        self.assertEqual(done['live_pts'], 31.0)
+        self.assertEqual(later['live_pts'], 20.0)
+        self.assertAlmostEqual(live['live_sd_factor'], 0.5 ** 0.5)
+        self.assertEqual(done['live_sd_factor'], 0.0)
+        tot, spread = ef._matchup_total([], [done], WEEK, [WEEK], self.slots, {})
+        self.assertEqual((tot, spread), (31.0, 0.0))   # a finished game carries no doubt
+
+    def test_espn_id(self):
+        self.assertEqual(ef.espn_id('4430807'), 4430807)
+        self.assertEqual(ef.espn_id('DST_12'), -16012)
+
 
 if __name__ == '__main__':
     unittest.main()

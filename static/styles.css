@@ -3879,6 +3879,56 @@ html.dm-loader-open, html.dm-loader-open body { overflow: hidden; }
 .gd-row .mini.flip i { background: var(--gold); }
 .gd-row.empty .nm { color: var(--loss); }
 .gd-bench { margin-top: 14px; }
+/* Tap a player anywhere on Start/Sit to open their card. */
+.gd-team [data-pid] { cursor: pointer; }
+.gd-pl { background: none; border: 0; padding: 0; margin: 0; font: inherit; font-weight: 700; color: inherit; text-align: left; cursor: pointer; box-shadow: none; width: auto; height: auto; }
+.gd-pl:hover { color: var(--orange); transform: none; }
+.gd-row .news { padding: 6px 0 2px; }
+.gd-teams button { min-height: 44px; }
+.gd-weeknav { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gd-weeknav > span:first-of-type { font-weight: 800; }
+.gd-weeknav a { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; color: #fff; text-decoration: none; border: 1px solid rgba(255,255,255,0.28); border-radius: 3px; }
+.gd-weeknav .gd-kicker { flex-basis: 100%; }
+.gd-score { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; margin-top: 10px; }
+.gd-score .them { text-align: right; }
+.gd-score .lbl { display: block; font-size: 0.8rem; color: rgba(255,255,255,0.75); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gd-score .big { font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 3.4rem; line-height: 1; }
+.gd-score .dash { padding-bottom: 10px; color: rgba(255,255,255,0.6); font-weight: 800; }
+.gd-livedot { display: inline-flex; align-items: center; gap: 6px; color: #FF6A2B; font-size: 0.8rem; font-weight: 800; }
+.gd-livedot::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #FF6A2B; animation: gd-pulse 1.6s ease-in-out infinite; }
+@keyframes gd-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .gd-livedot::before { animation: none; } }
+.gd-gs { font-weight: 700; }
+.gd-gs.in { color: var(--loss); }
+.gd-gs.post { color: var(--text-muted); }
+.gd-row.live { box-shadow: inset 3px 0 0 var(--loss); }
+
+/* Player card (bottom sheet). */
+.pc { padding: 4px 2px 12px; }
+.pc-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.pc-head h2 { margin: 2px 0 6px; font-size: 2rem; line-height: 1; }
+.pc-meta { font-size: 0.8rem; color: var(--text-muted); }
+.pc-proj { text-align: right; display: flex; flex-direction: column; align-items: flex-end; font-size: 0.74rem; color: var(--text-muted); }
+.pc-proj .big { font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 2.6rem; line-height: 1; color: var(--text); }
+.pc-mu, .pc-own { font-size: 0.84rem; color: var(--text-muted); margin: 10px 0 0; }
+.pc h3 { font-size: 1.2rem; margin: 16px 0 8px; }
+.pc-bars { display: grid; gap: 6px; }
+.pc-bar { display: grid; grid-template-columns: 44px minmax(0, 1fr) 40px; gap: 8px; align-items: center; font-size: 0.8rem; }
+.pc-bar .wk { color: var(--text-muted); }
+.pc-bar .track { position: relative; height: 12px; background: var(--surface-2); transform: skewX(var(--slant)); }
+.pc-bar .track i { position: absolute; left: 0; top: 0; bottom: 0; }
+.pc-bar .track i.up { background: var(--win); }
+.pc-bar .track i.dn { background: var(--navy-2); }
+.pc-bar .track i.proj { background: var(--stat); }
+.pc-bar .track b { position: absolute; top: -3px; bottom: -3px; width: 3px; background: var(--orange); }
+.pc-bar .val { text-align: right; font-weight: 700; }
+.pc-key { font-size: 0.72rem; color: var(--text-muted); margin: 6px 0 0; }
+.pc-news { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.pc-news li { display: flex; flex-direction: column; }
+.pc-news a { color: var(--text); font-weight: 600; padding: 4px 0; }
+.pc-news span { font-size: 0.72rem; color: var(--text-muted); }
+.gd-btn-espn { display: inline-flex; align-items: center; min-height: 44px; margin-top: 16px; padding: 0 14px; background: var(--navy); color: #fff; font-weight: 700; text-decoration: none; border-radius: 3px; }
+
 .gd-pick .nm { color: var(--text); }
 .gd-pick .drop { font-size: 0.78rem; color: var(--loss); font-weight: 700; margin-top: 2px; }
 .gd-pick .drop span { color: var(--text-muted); font-weight: 400; }
@@ -3955,3 +4005,9 @@ h2 { letter-spacing: 0; }
 .gy-seg { border-radius: var(--radius); }
 .gy-seg button.on, .gy-seg .gy-seg-a.on { background: var(--navy); color: #fff; }
 .topbar .sport-switch-caret { color: rgba(255,255,255,0.8); }
+/* Sport and tool chips: same square-cornered, navy-when-active language as the
+   rest of the game-day chrome, sized for thumbs. */
+.sport-chip { border-radius: 3px; min-height: 40px; display: inline-flex; align-items: center; }
+.sport-chip.sport-chip-active, .sport-chip-active { background: var(--navy); color: #fff; border-color: var(--navy); }
+.sport-chip.sport-chip-active .sport-chip-count { color: rgba(255,255,255,0.7); }
+.plyr-more, .def-more { margin: 12px auto 4px; display: block; }

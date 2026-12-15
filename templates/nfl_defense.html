@@ -89,6 +89,7 @@
     </table>
     </div>
     <p id="def-empty" class="def-empty" hidden>No defenders match your filters.</p>
+    <button type="button" class="gy-btn def-more" id="def-more" onclick="defToggleAll()" hidden>Show all</button>
 </div>
 
 {% endif %}
@@ -103,21 +104,32 @@ function defFilterPos(pos, btn) {
     btn.classList.add('sport-chip-active');
     defApplyFilters();
 }
+// Long tables show the top 40 (in the current sort) until "Show all";
+// a search always shows every match.
+var defAll = false;
 function defApplyFilters() {
     var searchEl = document.getElementById('def-search');
     var q = searchEl ? searchEl.value.toLowerCase().trim() : '';
     var rows = document.querySelectorAll('#def-tbody tr');
-    var visible = 0;
+    var visible = 0, matched = 0;
     rows.forEach(function(row) {
         var matchesPos = defPos === 'ALL' || row.getAttribute('data-position') === defPos;
         var matchesSearch = !q || row.dataset.name.indexOf(q) !== -1 || row.dataset.team.indexOf(q) !== -1;
-        var show = matchesPos && matchesSearch;
+        var match = matchesPos && matchesSearch;
+        if (match) matched++;
+        var show = match && (defAll || q || matched <= 40);
         row.style.display = show ? '' : 'none';
         if (show) visible++;
     });
     var empty = document.getElementById('def-empty');
-    if (empty) empty.hidden = visible !== 0;
+    if (empty) empty.hidden = matched !== 0;
+    var more = document.getElementById('def-more');
+    if (more) {
+        more.hidden = q || matched <= 40;
+        more.textContent = defAll ? 'Show top 40' : 'Show all ' + matched;
+    }
 }
+function defToggleAll() { defAll = !defAll; defApplyFilters(); }
 
 (function() {
     var table = document.getElementById('def-table');
@@ -134,6 +146,7 @@ function defApplyFilters() {
             return ((parseFloat(a.dataset[sortKey]) || 0) - (parseFloat(b.dataset[sortKey]) || 0)) * sortDir;
         });
         rows.forEach(function(row) { tbody.appendChild(row); });
+        if (typeof defApplyFilters === 'function') defApplyFilters();
         ths.forEach(function(th) {
             var arrow = th.querySelector('.def-sort-arrow');
             if (th.dataset.sortKey === sortKey) {

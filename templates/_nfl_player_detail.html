@@ -25,7 +25,7 @@
                 <h2>{{ player.name }}</h2>
                 <div class="pc-vs">vs {{ player.opponent }}{% if position_rank %} · ranked <strong style="color: var(--text);">{{ player.position }}{{ position_rank }}</strong> this week{% endif %}</div>
             </div>
-            <div class="pc-score"><strong>{{ player.projection }}</strong><span>Proj pts</span></div>
+            {% if player.espn is defined and player.espn is not none %}<div class="pc-score"><strong>{{ player.espn }}</strong><span>ESPN proj</span></div>{% else %}<div class="pc-score"><strong>{{ player.projection }}</strong><span>Proj pts</span></div>{% endif %}
         </div>
 
         {% if matchup %}
