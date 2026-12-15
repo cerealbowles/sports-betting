@@ -45,15 +45,12 @@
 {% set current_sport = 'NHL' %}
 {% include "_sport_pills.html" %}
 <h1>NHL tonight</h1>
-<p style="margin:-8px 0 16px; color:var(--text-muted);">{{ schedule[0].games|length if schedule else 0 }} game{{ 's' if not schedule or schedule[0].games|length != 1 }}{% if recommended is defined %} · {{ recommended|length }} pick{{ 's' if recommended|length != 1 }}{% endif %}</p>
+{% set inj_refreshed = injury_last_refreshed('NHL') %}
+<p class="page-meta">{{ schedule[0].games|length if schedule else 0 }} game{{ 's' if not schedule or schedule[0].games|length != 1 }}{% if recommended is defined %} · {{ recommended|length }} pick{{ 's' if recommended|length != 1 }}{% endif %}{% if inj_refreshed %} · injuries updated {{ inj_refreshed }}{% endif %}</p>
 
 {% set nav_endpoint = 'nhl_schedule' %}
 {% include "_day_nav.html" %}
 
-{% set inj_refreshed = injury_last_refreshed('NHL') %}
-{% if inj_refreshed %}
-<div class="injury-refresh-note">Injury reports updated {{ inj_refreshed }}</div>
-{% endif %}
 
 {% if not schedule %}
 <div class="card" style="padding:24px; text-align:center;">

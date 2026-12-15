@@ -26,21 +26,24 @@
         ('ratings', 'Ratings', 'cbb_ratings_page'),
     ],
 } %}
-{% set _tools = _sport_tools.get(current_sport, []) %}
-<div role="group" aria-label="Sport" style="display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px; margin-bottom:{{ '6px' if _tools|length > 1 else '12px' }};">
-<div style="display:flex; flex-wrap:wrap; gap:6px; align-items:center;">
-{% for label, endpoint in _sp_list %}
-<a href="{{ url_for(endpoint) }}" class="sport-chip{{ ' sport-chip-active' if label == current_sport else '' }}" style="text-decoration:none; display:inline-flex; align-items:center; gap:5px;">{{ label }}{{ sb.season_badge(label) }}</a>
-{% endfor %}
-</div>
-{% if _tools|length <= 1 %}
-<a href="{{ url_for('model_performance', sport=current_sport) }}" class="sport-chip" style="text-decoration:none;">Model</a>
-{% endif %}
-</div>
-{% if _tools|length > 1 %}
-<div role="group" aria-label="{{ current_sport }} tools" class="sport-chip-bar">
-{% for key, label, endpoint in _tools %}
-<a href="{{ url_for(endpoint) }}" class="sport-chip{{ ' sport-chip-active' if key == active_tool else '' }}">{{ label }}</a>
-{% endfor %}
-</div>
-{% endif %}
+{% set _active = active_tool if active_tool is defined else 'schedule' %}
+{% set _sched = _sp_list | selectattr(0, 'equalto', current_sport) | map(attribute=1) | list %}
+{% set _tools = _sport_tools.get(current_sport) or ([('schedule', 'Schedule', _sched[0])] if _sched else []) %}
+{# Two levels that never look alike: sports are a row of text tabs with an
+   underline; the current sport's views are a segmented control below it.
+   A sport outside its regular season gets a small dot, not a pill. #}
+<nav class="sp-nav" aria-label="Sport and view">
+    <div class="sp-sports">
+        {% for label, endpoint in _sp_list %}{% set _ph = season_phase(label) %}
+        <a href="{{ url_for(endpoint) }}" class="sp-sport{{ ' on' if label == current_sport }}"{% if label == current_sport %} aria-current="page"{% endif %}>{{ label }}{% if _ph in ('preseason', 'postseason') %}<i class="sp-dot" title="{{ _ph | capitalize }}"><span class="sr-only"> ({{ _ph }})</span></i>{% endif %}</a>
+        {% endfor %}
+    </div>
+    {% if _tools %}
+    <div class="sp-views" role="group" aria-label="{{ current_sport }} views">
+        {% for key, label, endpoint in _tools %}
+        <a href="{{ url_for(endpoint) }}" class="sp-view{{ ' on' if key == _active }}"{% if key == _active %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+        {% if _sched %}<a href="{{ url_for('model_performance', sport=current_sport) }}" class="sp-view">Model</a>{% endif %}
+    </div>
+    {% endif %}
+</nav>

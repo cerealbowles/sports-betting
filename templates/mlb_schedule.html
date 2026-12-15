@@ -113,7 +113,7 @@
 {% set current_sport = 'MLB' %}
 {% include "_sport_pills.html" %}
 <h1>MLB tonight</h1>
-<p style="margin:-8px 0 16px; color:var(--text-muted);">{{ schedule[0].games|length if schedule else 0 }} game{{ 's' if not schedule or schedule[0].games|length != 1 }}{% if best_bets is defined %} · {{ best_bets|length }} pick{{ 's' if best_bets|length != 1 }}{% endif %}</p>
+<p class="page-meta">{{ schedule[0].games|length if schedule else 0 }} game{{ 's' if not schedule or schedule[0].games|length != 1 }}{% if best_bets is defined %} · {{ best_bets|length }} pick{{ 's' if best_bets|length != 1 }}{% endif %}</p>
 
 {% set nav_endpoint = 'mlb_schedule' %}
 {% include "_day_nav.html" %}

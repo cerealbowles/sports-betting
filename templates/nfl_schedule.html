@@ -9,29 +9,26 @@
 {% include "_sport_pills.html" %}
 <h1>NFL this week</h1>
 {% set _nfl_game_count = week_ctx.days | map(attribute='games') | map('length') | sum %}
-<p style="margin:-8px 0 16px; color:var(--text-muted);">{{ _nfl_game_count }} game{{ 's' if _nfl_game_count != 1 }}{% if recommended is defined %} · {{ recommended|length }} pick{{ 's' if recommended|length != 1 }}{% endif %}</p>
+{% set inj_refreshed = injury_last_refreshed('NFL') %}
+<p class="page-meta">{{ _nfl_game_count }} game{{ 's' if _nfl_game_count != 1 }}{% if recommended is defined %} · {{ recommended|length }} pick{{ 's' if recommended|length != 1 }}{% endif %}{% if inj_refreshed %} · injuries updated {{ inj_refreshed }}{% endif %}</p>
 
 <div class="week-nav-header">
     {% if week_ctx.prev_week %}
-    <a href="{{ url_for('nfl_schedule', week=week_ctx.prev_week) }}" class="week-nav-btn">◂ Week {{ week_ctx.prev_week }}</a>
+    <a href="{{ url_for('nfl_schedule', week=week_ctx.prev_week) }}" class="week-nav-btn" aria-label="Week {{ week_ctx.prev_week }}" title="Week {{ week_ctx.prev_week }}">‹</a>
     {% else %}
-    <span class="week-nav-btn week-nav-disabled">◂</span>
+    <span class="week-nav-btn week-nav-disabled" aria-hidden="true">‹</span>
     {% endif %}
     <div class="week-nav-title">
         Week {{ week_ctx.week }}
         {% if week_ctx.is_current_week %}<span class="week-current-badge">Current</span>{% endif %}
     </div>
     {% if week_ctx.next_week %}
-    <a href="{{ url_for('nfl_schedule', week=week_ctx.next_week) }}" class="week-nav-btn">Week {{ week_ctx.next_week }} ▸</a>
+    <a href="{{ url_for('nfl_schedule', week=week_ctx.next_week) }}" class="week-nav-btn" aria-label="Week {{ week_ctx.next_week }}" title="Week {{ week_ctx.next_week }}">›</a>
     {% else %}
-    <span class="week-nav-btn week-nav-disabled">▸</span>
+    <span class="week-nav-btn week-nav-disabled" aria-hidden="true">›</span>
     {% endif %}
 </div>
 
-{% set inj_refreshed = injury_last_refreshed('NFL') %}
-{% if inj_refreshed %}
-<div class="injury-refresh-note">Injury reports updated {{ inj_refreshed }}</div>
-{% endif %}
 
 {% if not week_ctx.days %}
 <div class="card offseason-card">

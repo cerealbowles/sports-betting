@@ -34,18 +34,18 @@
 
 <div class="week-nav-header">
     {% if week_ctx.prev_week %}
-    <a href="{{ url_for('nfl_compare', week=week_ctx.prev_week, a=name_a, b=name_b) }}" class="week-nav-btn">◂ Week {{ week_ctx.prev_week }}</a>
+    <a href="{{ url_for('nfl_compare', week=week_ctx.prev_week, a=name_a, b=name_b) }}" class="week-nav-btn" aria-label="Week {{ week_ctx.prev_week }}" title="Week {{ week_ctx.prev_week }}">‹</a>
     {% else %}
-    <span class="week-nav-btn week-nav-disabled">◂</span>
+    <span class="week-nav-btn week-nav-disabled" aria-hidden="true">‹</span>
     {% endif %}
     <div class="week-nav-title">
         Week {{ week_ctx.week }}
         {% if week_ctx.is_current_week %}<span class="week-current-badge">Current</span>{% endif %}
     </div>
     {% if week_ctx.next_week %}
-    <a href="{{ url_for('nfl_compare', week=week_ctx.next_week, a=name_a, b=name_b) }}" class="week-nav-btn">Week {{ week_ctx.next_week }} ▸</a>
+    <a href="{{ url_for('nfl_compare', week=week_ctx.next_week, a=name_a, b=name_b) }}" class="week-nav-btn" aria-label="Week {{ week_ctx.next_week }}" title="Week {{ week_ctx.next_week }}">›</a>
     {% else %}
-    <span class="week-nav-btn week-nav-disabled">▸</span>
+    <span class="week-nav-btn week-nav-disabled" aria-hidden="true">›</span>
     {% endif %}
 </div>
 

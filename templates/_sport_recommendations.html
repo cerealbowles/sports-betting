@@ -10,7 +10,7 @@
   {% else %}
   <table style="width:100%;border-collapse:collapse;font-size:0.78rem;margin-top:10px;">
     <thead>
-      <tr style="color:var(--text-muted);font-size:0.68rem;font-weight:700;letter-spacing:0.4px;border-bottom:1px solid var(--border);">
+      <tr style="color:var(--text-muted);font-size:0.68rem;font-weight:700;border-bottom:1px solid var(--border);">
         <th style="padding:5px 8px;text-align:left;">#</th>
         <th style="padding:5px 8px;text-align:left;">Pick</th>
         <th style="padding:5px 8px;text-align:left;">Matchup</th>
@@ -32,7 +32,7 @@
       <td style="padding:6px 8px;color:var(--text-muted);">{{ loop.index }}</td>
       <td style="padding:6px 8px;font-weight:800;color:var(--orange);">
         {% if r.pick_rank %}<span class="rank-badge">#{{ r.pick_rank }}</span>{% endif %}{{ r.pick_label }}
-        <span style="font-size:0.62rem;font-weight:700;color:var(--text-muted);margin-left:4px;">{{ r.market }}</span>
+        {% if (r.market | upper) not in (r.pick_label | upper) %}<span style="font-size:0.62rem;font-weight:700;color:var(--text-muted);margin-left:4px;">{{ r.market }}</span>{% endif %}
       </td>
       <td style="padding:6px 8px;">{{ g.away.abbrev }} @ {{ g.home.abbrev }}
         <span style="font-size:0.7rem;color:var(--text-muted);margin-left:6px;white-space:nowrap;">{{ rec_score(r.live, g.game_time_utc) }}</span>

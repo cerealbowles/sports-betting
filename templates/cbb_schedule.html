@@ -9,7 +9,7 @@
 {% set active_tool = 'schedule' %}
 {% include "_sport_pills.html" %}
 <h1>College hoops</h1>
-<p style="margin:-8px 0 16px; color:var(--text-muted);">{{ schedule[0].games|length if schedule else 0 }} game{{ 's' if not schedule or schedule[0].games|length != 1 }}{% if recommended is defined %} · {{ recommended|length }} pick{{ 's' if recommended|length != 1 }}{% endif %}</p>
+<p class="page-meta">{{ schedule[0].games|length if schedule else 0 }} game{{ 's' if not schedule or schedule[0].games|length != 1 }}{% if recommended is defined %} · {{ recommended|length }} pick{{ 's' if recommended|length != 1 }}{% endif %}</p>
 
 {% set nav_endpoint = 'cbb_schedule' %}
 {% include "_day_nav.html" %}

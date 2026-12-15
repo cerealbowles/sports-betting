@@ -73,13 +73,13 @@
             <button type="button" id="linesToggle" class="lines-toggle{{ '' if show_lines else ' off' }}"
                     onclick="toggleLinesVisibility(this)"
                     aria-pressed="{{ 'true' if show_lines else 'false' }}"
-                    title="Show/hide betting lines on game cards">
+                    title="Show or hide betting odds on game cards" aria-label="Betting odds">
                 <svg class="nav-icon lines-toggle-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"></path>
                     <circle cx="12" cy="12" r="3"></circle>
                     <line class="lines-toggle-slash" x1="3" y1="21" x2="21" y2="3"></line>
                 </svg>
-                <span class="lines-toggle-label">Lines</span>
+                <span class="lines-toggle-label">Odds</span>
             </button>
             {# Pages that render _sport_pills.html already carry a full,
                always-visible sport switcher inline — the header's icon

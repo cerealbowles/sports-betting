@@ -224,7 +224,7 @@ a:hover { color: #c83803; }
 .lines-toggle.off { color: var(--text-muted); }
 .lines-toggle-slash { opacity: 0; }
 .lines-toggle.off .lines-toggle-slash { opacity: 1; }
-@media (max-width: 600px) { .lines-toggle-label { display: none; } .lines-toggle { padding: 0 10px; } }
+@media (max-width: 600px) { .lines-toggle { padding: 0 10px; gap: 5px; } .lines-toggle-label { font-size: 0.8rem; } }
 
 body.hide-lines .game-card-summary .mc-wrap { display: none; }
 .sport-switch-caret { font-size: 0.6rem; color: var(--text-muted); }
@@ -4064,3 +4064,30 @@ button, input, select, textarea { font-family: inherit; }
 .gd-ingame .pts { font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 1.5rem; text-align: right; line-height: 1; }
 .gd-ingame .pts small { display: block; font: 400 0.7rem var(--font-body); color: var(--text-muted); }
 .gd-ingame .gdp-section-head a { color: var(--orange); font-weight: 700; }
+
+/* ── Sport + view nav (_sport_pills.html) ── */
+.sp-nav { margin: -4px 0 18px; }
+.sp-sports { display: flex; gap: 20px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.sp-sports::-webkit-scrollbar { display: none; }
+.sp-sport { position: relative; flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; font-weight: 800; font-size: 0.95rem; color: var(--text-muted); text-decoration: none; }
+.sp-sport:hover { color: var(--text); }
+.sp-sport.on { color: var(--text); }
+.sp-sport.on::after { content: ''; position: absolute; left: -2px; right: -2px; bottom: -1px; height: 3px; background: var(--orange); transform: skewX(var(--slant)); }
+.sp-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--orange); margin-top: -10px; }
+.sp-views { display: inline-flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; gap: 2px; padding: 3px; background: var(--surface-2); border-radius: var(--radius); }
+.sp-views::-webkit-scrollbar { display: none; }
+.sp-view { flex: none; display: inline-flex; align-items: center; min-height: 38px; padding: 0 14px; border-radius: 4px; font-weight: 700; font-size: 0.86rem; color: var(--text-muted); text-decoration: none; }
+.sp-view:hover { color: var(--text); }
+.sp-view.on { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(11,22,42,0.12); }
+/* Page title + one meta line under it. */
+.page-meta { margin: 6px 0 14px; color: var(--text-muted); font-size: 0.9rem; }
+
+/* Week switcher: two thumb-sized arrows around one clear label. */
+.week-nav-header { gap: 4px; padding: 3px; background: var(--surface); }
+.week-nav-btn { width: 44px; height: 40px; font-size: 1.5rem; line-height: 1; color: var(--text); border-radius: 4px; }
+.week-nav-title { flex-direction: row; align-items: baseline; gap: 8px; font-family: var(--font-body); font-size: 1rem; font-weight: 800; padding: 0 10px; }
+.week-current-badge { font-size: 0.78rem; font-weight: 700; color: var(--orange); }
+.week-current-badge::before { content: '· '; color: var(--text-muted); }
+.topbar .site-search-toggle { border-color: transparent; }
+/* Letter-spacing was for the old all-caps labels; sentence-case text reads better without it. */
+.rec-details th, .mc-lbl, .whisper-type, .whisper-meta, .whisper-game, .gdp .gdp-tag, .gdp .gdp-vgrid span, .gdp .gdp-sit-cell span { letter-spacing: 0 !important; }
