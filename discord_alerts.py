@@ -34,6 +34,7 @@ ALERTS = {
     'score_moves':    {'label': 'Omen Score moves ±10 / crosses 60',  'channel': 'model',    'default': True,  'live': True},
     'picks_changed':  {'label': 'A pick is added to or drops off the list', 'channel': 'model', 'default': True, 'live': True},
     'any_final':      {'label': 'Any final score',                     'channel': 'scores',   'default': False, 'live': False},
+    'fantasy_lineup': {'label': 'A starter in your ESPN fantasy lineup is out or on bye', 'channel': 'injuries', 'default': True, 'live': True},
     'starter_out':    {'label': "A starter is ruled out anywhere on tonight's slate", 'channel': 'injuries', 'default': False, 'live': False},
 }
 

@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% block title %}Start / Sit — The Bear Den{% endblock %}
+
+{% macro pct(v) %}{{ (v * 100) | round | int }}%{% endmacro %}
+{% macro tags(p) -%}
+    {%- if p.bye %}<span class="gd-tag red">Bye</span>{% elif p.injury_label %}<span class="gd-tag {{ 'red' if p.out or p.injury == 'DOUBTFUL' else 'gold' }}">{{ p.injury_label }}</span>{% endif -%}
+    {%- if p.locked %}<span class="gd-tag">Locked</span>{% endif -%}
+{%- endmacro %}
+{% macro meta(p) -%}
+    {{ p.team or 'FA' }}{% if p.opp %} {{ 'vs' if p.home else 'at' }} {{ p.opp }}{% endif %}
+    {%- if p.kickoff %}, {{ p.kickoff.strftime('%a %-I:%M') }}{% endif %}
+    {%- if p.matchup %} · <span class="gd-grade {{ p.matchup.tone }}" title="{{ p.opp }} allows {{ '%+d' | format(p.matchup.pct | round | int) }}% {{ p.matchup.label }} vs league average ({{ p.matchup.rank_label }} fewest). Context only: ESPN's projection already accounts for the matchup.">{{ p.matchup.grade }} matchup</span>{% endif %}
+{%- endmacro %}
+{# Likely range (10th-90th percentile) on a 0-40 point strip of yard lines. #}
+{% macro field(lanes) -%}
+<svg class="gd-field" viewBox="0 0 340 {{ 12 + 13 * lanes | length }}" preserveAspectRatio="none" aria-hidden="true">
+    <rect width="340" height="100%" class="turf"/>
+    {% for v in range(0, 45, 5) %}{% set x = 10 + v * 8 %}<line x1="{{ x }}" x2="{{ x }}" y1="0" y2="100%" class="{{ 'yd10' if v % 10 == 0 else 'yd5' }}"/>{% if v % 10 == 0 and v %}<text x="{{ x + 3 }}" y="{{ 8 + 13 * lanes | length }}">{{ v }}</text>{% endif %}{% endfor %}
+    {% for p, cls in lanes %}{% set y = 6 + loop.index0 * 13 %}{% set lo = [p.lo, 40] | min %}{% set hi = [p.hi, 40] | min %}
+    <rect x="{{ 10 + lo * 8 }}" y="{{ y }}" width="{{ [2, (hi - lo) * 8] | max }}" height="7" class="rng {{ cls }}"/>
+    <rect x="{{ 10 + ([p.eff_proj, 40] | min) * 8 - 1.5 }}" y="{{ y - 3 }}" width="3" height="13" class="tick"/>{% endfor %}
+</svg>
+{%- endmacro %}
+
+{% block content %}
+<div class="schedule-body gd">
+
+{% if not configured %}
+<section class="gd-hero"><div class="gd-kicker">Fantasy</div><h1>Start / Sit</h1><p>Connect your ESPN leagues to get lineup calls here.</p></section>
+<section class="card gd-setup">
+    <h2>Connect your ESPN leagues</h2>
+    <p>Add these to the <code>.env</code> file next to <code>docker-compose.yml</code>, then restart the container:</p>
+<pre>ESPN_LEAGUE_IDS=12345678,87654321
+ESPN_S2=&lt;espn_s2 cookie&gt;
+ESPN_SWID={&lt;SWID cookie&gt;}
+
+# A second espn.com login (e.g. a second team in the same league):
+ESPN_LEAGUE_IDS_2=12345678
+ESPN_S2_2=&lt;that login's espn_s2&gt;
+ESPN_SWID_2={&lt;that login's SWID&gt;}</pre>
+    <ol>
+        <li><b>League IDs:</b> open each league on espn.com; it's the <code>leagueId=</code> number in the address bar. Separate several with commas.</li>
+        <li><b>Cookies:</b> signed in to espn.com on a computer, open developer tools → Application (Storage in Firefox) → Cookies → espn.com, and copy <code>espn_s2</code> and <code>SWID</code>. They identify your account, so keep them private.</li>
+    </ol>
+    <p class="small">Up to five logins (<code>_2</code> through <code>_5</code>). Every team owned by any of your SWIDs gets its own tab, so two logins in one league show both teams. The cookies expire every few months; this page says when ESPN starts refusing them.</p>
+</section>
+{% elif error %}
+<section class="gd-hero"><h1>Start / Sit</h1></section>
+<section class="card gd-setup"><p class="gd-err">{{ error }}</p></section>
+{% else %}
+
+{% set teams = leagues %}
+<div class="gd-teams" role="tablist" aria-label="Your teams"{% if teams | length < 2 %} hidden{% endif %}>
+    {% for lg in teams %}<button type="button" role="tab" id="tab-{{ lg.key }}" aria-controls="team-{{ lg.key }}" aria-selected="{{ 'true' if loop.first else 'false' }}"><span>{{ lg.team_name if not lg.error else 'League ' ~ lg.id }}</span></button>{% endfor %}
+</div>
+
+{% for lg in teams %}
+<section class="gd-team" id="team-{{ lg.key }}" role="tabpanel" aria-labelledby="tab-{{ lg.key }}">
+    {% if lg.error %}
+    <div class="gd-hero"><div class="gd-kicker">League {{ lg.id }}</div><h1>Couldn't load</h1></div>
+    <div class="card gd-setup"><p class="gd-err">{{ lg.error }}</p></div>
+    {% else %}
+    {% set n = lg.swaps | length %}
+    <div class="gd-hero">
+        <div class="gd-kicker">Week {{ week }} · {{ lg.name }} · {{ lg.record }}{% if lg.next_kick %} · next kickoff {{ lg.next_kick.strftime('%a %-I:%M') }}{% endif %}</div>
+        <h1>{% if n %}<span class="n">{{ n }}</span> lineup move{{ 's' if n != 1 }}{% else %}Lineup set{% endif %}</h1>
+        <p>{{ lg.summary }}</p>
+        {% if lg.opponent %}
+        <div class="gd-poss" aria-label="Win chance">
+            <div class="gd-poss-row">
+                <div><div class="lbl">Chance you beat {{ lg.opponent.name }}</div>
+                    <div class="big">{{ pct(lg.opponent.win_now) }}{% if lg.opponent.win_best - lg.opponent.win_now >= 0.005 %}<small>→</small><span class="best">{{ pct(lg.opponent.win_best) }}</span>{% endif %}</div></div>
+                <div class="them"><div class="lbl">Projected</div><div class="big sm">{{ lg.proj_best }}<small>vs</small>{{ lg.opponent.proj }}</div></div>
+            </div>
+            <div class="gd-bar"><i class="best gd-sweep" style="width:{{ pct(lg.opponent.win_best) }}"></i><i class="now" style="width:{{ pct(lg.opponent.win_now) }}"></i><span class="mid"></span></div>
+            <div class="gd-bar-key"><span>White: your lineup now</span><span>Orange: best lineup</span></div>
+        </div>
+        {% else %}
+        <div class="gd-poss"><div class="gd-poss-row"><div><div class="lbl">Projected</div><div class="big">{{ lg.proj_now }}{% if lg.proj_best > lg.proj_now %}<small>→</small><span class="best">{{ lg.proj_best }}</span>{% endif %}</div></div></div></div>
+        {% endif %}
+        <a href="{{ lg.espn_url }}" class="gd-espn" target="_blank" rel="noopener">Set lineup on ESPN ↗</a>
+    </div>
+
+    {% if lg.swaps %}
+    <div class="gd-sec"><h2>The moves</h2><span>Chance the new starter scores more</span></div>
+    {% for s in lg.swaps %}{% set i, o = s['in'], s.out %}
+    <article class="gd-mu">
+        <div class="gd-mu-head">
+            {% if i %}<div class="side in"><div class="verb">Start</div><div class="num">{{ '%.1f' | format(i.eff_proj) }}</div><div class="name">{{ i.name }} {{ tags(i) }}</div><div class="meta">{{ i.position }} · {{ meta(i) }}</div></div>{% else %}<div class="side in"><div class="verb">Start</div><div class="name">Nobody eligible</div></div>{% endif %}
+            <div class="vs">vs</div>
+            {% if o %}<div class="side out"><div class="verb">Bench</div><div class="num">{{ '%.1f' | format(o.eff_proj) }}</div><div class="name">{{ o.name }} {{ tags(o) }}</div><div class="meta">{{ o.position }} · {{ meta(o) }}</div></div>{% endif %}
+        </div>
+        {% if s.conf is not none %}{% set c = (s.conf * 100) | round | int %}
+        <div class="gd-h2h{{ ' flip' if s.conf < 0.55 }}{{ ' sure' if s.conf >= 0.995 }}" role="img" aria-label="{{ i.name }} {{ c }}% to score more than {{ o.name }}">
+            <span class="a gd-sweep" style="width:{{ c }}%"><b>{{ 'Certain' if s.conf >= 0.995 else c ~ '%' }}</b></span><span class="b" style="width:{{ 100 - c }}%"><b>{{ 100 - c }}%</b></span>
+        </div>
+        {% if i and o and not o.out %}{{ field([(i, 'flip' if s.conf < 0.55 else 'in'), (o, 'out')]) }}{% endif %}
+        {% endif %}
+        <p class="gd-why"><span class="gd-flag {{ s.tone }}"><b>{{ s.flag }}</b></span>{{ s.why }}</p>
+    </article>
+    {% endfor %}
+    {% endif %}
+
+    <div class="gd-sec"><h2>Best lineup</h2><span>Projected points</span></div>
+    <div class="gd-box">
+    {% for r in lg.rows %}
+        {% if r.player %}{% set p = r.player %}
+        <div class="gd-row{{ ' new' if r.moved_in }}">
+            <span class="slot">{{ r.slot_label }}</span>
+            <div class="who">
+                <div class="nm">{{ p.name }} {{ tags(p) }}</div>
+                <div class="meta">{{ meta(p) }}</div>
+                {% if p.news %}<a class="news" href="{{ p.news.url }}" target="_blank" rel="noopener">{{ p.news.headline }}</a>{% endif %}
+            </div>
+            <span class="pts">{% if p.actual is not none and p.locked %}{{ p.actual }}<small>of {{ p.proj }}</small>{% else %}{{ p.proj if p.proj is not none else '—' }}{% endif %}</span>
+            <div class="conf">
+                {% if p.locked %}<span>Game started</span>
+                {% elif r.conf is not none %}<span class="mini{{ ' flip' if r.coin_flip }}"><i style="width:{{ pct(r.conf) }}"></i></span><span>{{ 'Coin flip' if r.coin_flip else pct(r.conf) }} over {{ r.alt.name }}</span>
+                {% else %}<span>No bench option</span>{% endif %}
+            </div>
+        </div>
+        {% else %}
+        <div class="gd-row empty"><span class="slot">{{ r.slot_label }}</span><div class="who"><div class="nm">Empty: no eligible player</div></div></div>
+        {% endif %}
+    {% endfor %}
+    </div>
+
+    <details class="gd-bench">
+        <summary>Bench and IR <span>{{ lg.bench | length }}</span></summary>
+        <div class="gd-box">
+        {% for p in lg.bench %}
+            <div class="gd-row">
+                <span class="slot">{{ 'IR' if p.slot == 21 else 'BN' }}</span>
+                <div class="who"><div class="nm">{{ p.name }} {{ tags(p) }}</div><div class="meta">{{ p.position }} · {{ meta(p) }}</div>
+                {% if p.news %}<a class="news" href="{{ p.news.url }}" target="_blank" rel="noopener">{{ p.news.headline }}</a>{% endif %}</div>
+                <span class="pts">{{ p.proj if p.proj is not none else '—' }}</span>
+            </div>
+        {% endfor %}
+        </div>
+    </details>
+    {% endif %}
+</section>
+{% endfor %}
+
+<script>
+(function () {
+    var tabs = document.querySelectorAll('.gd-teams [role=tab]');
+    if (tabs.length < 2) return;
+    function show(t) {
+        tabs.forEach(function (x) {
+            var on = x === t, panel = document.getElementById(x.getAttribute('aria-controls'));
+            x.setAttribute('aria-selected', on ? 'true' : 'false');
+            x.tabIndex = on ? 0 : -1;
+            if (panel) panel.hidden = !on;
+        });
+        try { sessionStorage.setItem('gd-team', t.id); } catch (e) {}
+    }
+    tabs.forEach(function (t) { t.addEventListener('click', function () { show(t); }); });
+    var start = null;
+    try { start = document.getElementById(sessionStorage.getItem('gd-team')); } catch (e) {}
+    show(start && start.getAttribute('role') === 'tab' ? start : tabs[0]);
+}());
+</script>
+{% endif %}
+
+<nav class="gd-more" aria-label="More fantasy tools">
+    <a href="{{ url_for('nfl_lineup') }}">DFS Lab</a><a href="{{ url_for('nfl_players') }}">Players</a><a href="{{ url_for('nfl_recap_page') }}">Recap</a>
+</nav>
+
+</div>
+{% endblock %}

@@ -20,6 +20,24 @@ services:
       # Shared secret for GET /api/lifeos/games (LifeOS's Sports page). Set the same
       # value in both apps' .env — generate with: openssl rand -base64 32
       - LIFEOS_API_TOKEN=${LIFEOS_API_TOKEN:-}
+      # ESPN fantasy leagues for /nfl/start-sit (see espn_fantasy.py): comma-
+      # separated league ids plus the espn.com login cookies espn_s2 and SWID.
+      - ESPN_LEAGUE_IDS=${ESPN_LEAGUE_IDS:-}
+      - ESPN_S2=${ESPN_S2:-}
+      - ESPN_SWID=${ESPN_SWID:-}
+      # Further espn.com logins (_2 ... _5), same three settings each.
+      - ESPN_LEAGUE_IDS_2=${ESPN_LEAGUE_IDS_2:-}
+      - ESPN_S2_2=${ESPN_S2_2:-}
+      - ESPN_SWID_2=${ESPN_SWID_2:-}
+      - ESPN_LEAGUE_IDS_3=${ESPN_LEAGUE_IDS_3:-}
+      - ESPN_S2_3=${ESPN_S2_3:-}
+      - ESPN_SWID_3=${ESPN_SWID_3:-}
+      - ESPN_LEAGUE_IDS_4=${ESPN_LEAGUE_IDS_4:-}
+      - ESPN_S2_4=${ESPN_S2_4:-}
+      - ESPN_SWID_4=${ESPN_SWID_4:-}
+      - ESPN_LEAGUE_IDS_5=${ESPN_LEAGUE_IDS_5:-}
+      - ESPN_S2_5=${ESPN_S2_5:-}
+      - ESPN_SWID_5=${ESPN_SWID_5:-}
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/')"]

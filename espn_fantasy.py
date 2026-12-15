@@ -1,0 +1,376 @@
+"""ESPN fantasy football: the user's own team in each of their leagues, ESPN's
+weekly projections under that league's scoring, injury status, the best legal
+lineup, and how sure each start/sit call is.
+
+Why ESPN's projections and not this app's: a 2026 weeks 9-14 head-to-head
+against actual results had ESPN's equal-or-better at every position (starters:
+6.6 vs 6.8 pts mean miss, 61% vs 59% of start/sit pairs right) and blending
+the two added nothing. This module's value is everything around the number:
+your roster, injuries, matchup context, confidence, and alerts.
+
+Config (.env, passed through docker-compose), one set per espn.com login:
+  ESPN_LEAGUE_IDS  comma-separated league ids (one login can own several)
+  ESPN_S2, ESPN_SWID  the espn.com login cookies; private leagues need both.
+                      SWID also identifies which team in each league is yours.
+  ESPN_LEAGUE_IDS_2, ESPN_S2_2, ESPN_SWID_2 ... _5  further logins.
+Every team owned by ANY configured SWID shows up, so two logins in the same
+league give two team cards from one league fetch.
+"""
+import math
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+import requests
+
+API = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}'
+LEAGUE_URL = 'https://fantasy.espn.com/football/team?leagueId={league}&teamId={team}'
+
+SLOT_LABELS = {0: 'QB', 2: 'RB', 3: 'RB/WR', 4: 'WR', 5: 'WR/TE', 6: 'TE', 7: 'OP',
+               16: 'D/ST', 17: 'K', 20: 'Bench', 21: 'IR', 23: 'FLEX'}
+STARTER_SLOT_ORDER = [0, 2, 3, 4, 5, 6, 23, 7, 16, 17]
+BENCH_SLOTS = {20, 21}
+POSITIONS = {1: 'QB', 2: 'RB', 3: 'WR', 4: 'TE', 5: 'K', 16: 'D/ST'}
+
+# A player with one of these can't score this week: projected 0 regardless of
+# what ESPN's projection says.
+OUT_STATUSES = {'OUT', 'INJURY_RESERVE', 'SUSPENSION'}
+INJURY_LABELS = {'QUESTIONABLE': 'Q', 'DOUBTFUL': 'D', 'OUT': 'Out', 'INJURY_RESERVE': 'IR',
+                 'SUSPENSION': 'SUSP', 'DAY_TO_DAY': 'DTD'}
+
+# Spread of actual PPR points around ESPN's projection, sd = a + b * proj, fit
+# on 2026 weeks 1-14 (4,086 player-weeks projected 3+). Normal P(A beats B)
+# from these was calibrated on 121k same-position pairs: stated 70-75% won
+# 75% of the time, 50-55% won 53%, i.e. slightly conservative throughout.
+SD_FIT = {'QB': (4.80, 0.187), 'RB': (2.70, 0.351), 'WR': (2.65, 0.416),
+          'TE': (3.15, 0.332), 'K': (3.97, 0.086), 'D/ST': (4.73, 0.160)}
+COIN_FLIP = 0.55   # below this a start/sit call is a coin flip
+
+_cache = {}
+_cache_lock = threading.Lock()
+_TTL = {'league': 300, 'schedule': 6 * 3600, 'season': 3600}
+
+
+class LeagueError(Exception):
+    """A league couldn't be loaded; the message is shown to the user."""
+
+
+MAX_ACCOUNTS = 5
+
+
+def _account(suffix):
+    ids = [x.strip() for x in os.environ.get(f'ESPN_LEAGUE_IDS{suffix}', '').split(',') if x.strip()]
+    s2 = os.environ.get(f'ESPN_S2{suffix}', '').strip()
+    swid = os.environ.get(f'ESPN_SWID{suffix}', '').strip()
+    if swid and not swid.startswith('{'):
+        swid = '{' + swid + '}'
+    cookies = {k: v for k, v in (('espn_s2', s2), ('SWID', swid)) if v}
+    return {'leagues': ids, 'cookies': cookies, 'swid': swid.upper()}
+
+
+def config():
+    """{'leagues': [id, ...], 'swids': {SWID, ...}, 'cookies_for': {id: cookies}}
+    across every configured login. A league listed by several logins is read
+    with the first one's cookies (any member can see the whole league). No
+    leagues means the feature isn't set up yet."""
+    accounts = [_account(sfx) for sfx in [''] + [f'_{i}' for i in range(2, MAX_ACCOUNTS + 1)]]
+    leagues, cookies_for = [], {}
+    for a in accounts:
+        for lid in a['leagues']:
+            if lid not in cookies_for:
+                leagues.append(lid)
+                cookies_for[lid] = a['cookies']
+    return {'leagues': leagues, 'swids': {a['swid'] for a in accounts if a['swid']},
+            'cookies_for': cookies_for, 'logins': sum(1 for a in accounts if a['swid'])}
+
+
+def _get(url, params, key, ttl, cookies=None):
+    now = time.time()
+    with _cache_lock:
+        hit = _cache.get(key)
+    if hit and now - hit[1] < ttl:
+        return hit[0]
+    try:
+        r = requests.get(url, params=params, cookies=cookies or None, timeout=15)
+    except requests.RequestException as e:
+        if hit:
+            return hit[0]
+        raise LeagueError(f"Couldn't reach ESPN ({e.__class__.__name__}).")
+    if r.status_code in (401, 403):
+        raise LeagueError('ESPN refused access. For a private league, set ESPN_S2 and ESPN_SWID '
+                          'in .env from your espn.com cookies (they expire every few months).')
+    if r.status_code == 404:
+        raise LeagueError('ESPN has no such league for this season. Check ESPN_LEAGUE_IDS.')
+    if r.status_code >= 400:
+        if hit:
+            return hit[0]
+        raise LeagueError(f'ESPN returned an error ({r.status_code}).')
+    data = r.json()
+    with _cache_lock:
+        _cache[key] = (data, now)
+    return data
+
+
+def current_week(season):
+    data = _get(API.format(season=season), None, f'season_{season}', _TTL['season'])
+    return ((data or {}).get('currentScoringPeriod') or {}).get('id')
+
+
+def pro_schedule(season):
+    """{pro_team_id: {'abbrev', 'bye', 'games': {week: {'kickoff_ms', 'opp',
+    'home', 'game_id'}}}} for every NFL team."""
+    data = _get(API.format(season=season), {'view': 'proTeamSchedules_wl'},
+                f'pro_sched_{season}', _TTL['schedule'])
+    out = {}
+    for t in ((data or {}).get('settings') or {}).get('proTeams', []):
+        games = {}
+        for wk, gs in (t.get('proGamesByScoringPeriod') or {}).items():
+            for g in gs:
+                home = g.get('homeProTeamId') == t['id']
+                games[int(wk)] = {'kickoff_ms': g.get('date'), 'game_id': str(g.get('id')),
+                                  'opp': g.get('awayProTeamId') if home else g.get('homeProTeamId'),
+                                  'home': home}
+        out[t['id']] = {'abbrev': t.get('abbrev'), 'bye': t.get('byeWeek'), 'games': games}
+    return out
+
+
+def fetch_league(league_id, season, week, cookies):
+    params = [('view', v) for v in ('mTeam', 'mRoster', 'mSettings', 'mMatchupScore')]
+    params.append(('scoringPeriodId', week))
+    return _get(f"{API.format(season=season)}/segments/0/leagues/{league_id}", params,
+                f'league_{season}_{league_id}_{week}', _TTL['league'], cookies)
+
+
+def _team_name(team):
+    return team.get('name') or f"{team.get('location', '')} {team.get('nickname', '')}".strip() or f"Team {team.get('id')}"
+
+
+def _week_points(player, season, week, source):
+    for s in player.get('stats') or []:
+        if (s.get('seasonId') == season and s.get('scoringPeriodId') == week
+                and s.get('statSourceId') == source and s.get('statSplitTypeId', 1) == 1):
+            return s.get('appliedTotal')
+    return None
+
+
+def parse_roster(team, season, week, schedule, now_ms):
+    players = []
+    for e in (team.get('roster') or {}).get('entries', []):
+        ppe = e.get('playerPoolEntry') or {}
+        p = ppe.get('player') or {}
+        pos = POSITIONS.get(p.get('defaultPositionId'))
+        pro = schedule.get(p.get('proTeamId'), {})
+        game = pro.get('games', {}).get(week)
+        injury = (e.get('injuryStatus') or p.get('injuryStatus') or 'ACTIVE').upper()
+        bye = game is None
+        proj = _week_points(p, season, week, 1)
+        actual = _week_points(p, season, week, 0)
+        kickoff = game.get('kickoff_ms') if game else None
+        locked = bool(ppe.get('lineupLocked')) or bool(kickoff and kickoff <= now_ms)
+        out = injury in OUT_STATUSES or bye
+        players.append({
+            'id': p.get('id'), 'name': p.get('fullName', '?'), 'position': pos,
+            'pro_team_id': p.get('proTeamId'), 'team': pro.get('abbrev'),
+            'slot': e.get('lineupSlotId'),
+            'eligible': [s for s in p.get('eligibleSlots', []) if s not in BENCH_SLOTS],
+            'injury': injury, 'injury_label': INJURY_LABELS.get(injury),
+            'bye': bye, 'out': out, 'locked': locked,
+            'proj': round(proj, 1) if proj is not None else None,
+            'eff_proj': 0.0 if out else (proj or 0.0),
+            'actual': round(actual, 1) if actual is not None else None,
+            'opp_id': game.get('opp') if game else None,
+            'opp': schedule.get(game.get('opp'), {}).get('abbrev') if game else None,
+            'home': game.get('home') if game else None,
+            'game_id': game.get('game_id') if game else None,
+            'kickoff_ms': kickoff,
+        })
+    for p in players:
+        # Likely range, 10th-90th percentile of the same normal beat_prob uses.
+        spread = 1.2816 * sd(p) if not p['out'] else 0.0
+        p['lo'], p['hi'] = round(max(0.0, p['eff_proj'] - spread), 1), round(p['eff_proj'] + spread, 1)
+    return players
+
+
+def sd(player):
+    a, b = SD_FIT.get(player.get('position'), (3.5, 0.3))
+    return a + b * max(player['eff_proj'], 0.0)
+
+
+def beat_prob(a, b):
+    """P(a outscores b) this week from ESPN projections and SD_FIT. A player
+    who can't play is a certain loss."""
+    if a['out'] and b['out']:
+        return 0.5
+    if a['out']:
+        return 0.0
+    if b['out']:
+        return 1.0
+    z = (a['eff_proj'] - b['eff_proj']) / math.sqrt(sd(a) ** 2 + sd(b) ** 2)
+    return 0.5 * (1 + math.erf(z / math.sqrt(2)))
+
+
+def optimize(players, slot_counts):
+    """{player_id: slot_id} for the starters of the highest-projected legal
+    lineup. Locked players (game started) stay where they are; ties keep the
+    current lineup. Exact (small assignment LP) so combo slots like OP or
+    RB/WR are handled, not just FLEX."""
+    import pulp
+
+    slots = [s for s in STARTER_SLOT_ORDER if slot_counts.get(s)]
+    prob = pulp.LpProblem('lineup', pulp.LpMaximize)
+    x = {}
+    for p in players:
+        for s in slots:
+            if s in p['eligible']:
+                x[p['id'], s] = pulp.LpVariable(f"x_{p['id']}_{s}".replace('-', 'm'), cat='Binary')
+    by_id = {p['id']: p for p in players}
+    prob += pulp.lpSum(v * (by_id[pid]['eff_proj'] + (0.01 if by_id[pid]['slot'] == s else 0))
+                       for (pid, s), v in x.items())
+    for s in slots:
+        prob += pulp.lpSum(v for (pid, ss), v in x.items() if ss == s) <= slot_counts[s]
+    for p in players:
+        mine = [v for (pid, s), v in x.items() if pid == p['id']]
+        if p['locked']:
+            for (pid, s), v in x.items():
+                if pid == p['id']:
+                    prob += v == (1 if s == p['slot'] else 0)
+        elif mine:
+            prob += pulp.lpSum(mine) <= 1
+    prob.solve(pulp.PULP_CBC_CMD(msg=0))
+    return {pid: s for (pid, s), v in x.items() if (v.value() or 0) > 0.5}
+
+
+def _sum_sd(players):
+    return math.sqrt(sum(sd(p) ** 2 for p in players)) if players else 0.0
+
+
+def win_prob(mine, theirs):
+    """P(my starters outscore theirs), independent normals. None without an opponent."""
+    if theirs is None:
+        return None
+    diff = sum(p['eff_proj'] for p in mine) - sum(p['eff_proj'] for p in theirs)
+    spread = math.sqrt(_sum_sd(mine) ** 2 + _sum_sd(theirs) ** 2) or 1.0
+    return 0.5 * (1 + math.erf(diff / spread / math.sqrt(2)))
+
+
+def build_decisions(players, slot_counts):
+    """Lineup rows in slot order, each with the start/sit verdict and the
+    closest bench alternative, plus the swaps that turn the current lineup
+    into the best one."""
+    best = optimize(players, slot_counts)
+    by_id = {p['id']: p for p in players}
+    starters_now = [p for p in players if p['slot'] not in BENCH_SLOTS]
+    starters_best = [by_id[pid] for pid in best]
+    bench_best = [p for p in players if p['id'] not in best]
+
+    rows = []
+    for s in STARTER_SLOT_ORDER:
+        for pid in sorted([pid for pid, ss in best.items() if ss == s], key=lambda i: -by_id[i]['eff_proj']):
+            p = by_id[pid]
+            alts = [b for b in bench_best if s in b['eligible'] and not b['locked'] and not b['out']]
+            alt = max(alts, key=lambda b: b['eff_proj'], default=None)
+            conf = beat_prob(p, alt) if alt else None
+            rows.append({'slot': s, 'slot_label': SLOT_LABELS[s], 'player': p, 'alt': alt, 'conf': conf,
+                         'coin_flip': conf is not None and conf < COIN_FLIP,
+                         'moved_in': p['slot'] in BENCH_SLOTS})
+    for s in STARTER_SLOT_ORDER:
+        missing = slot_counts.get(s, 0) - sum(1 for ss in best.values() if ss == s)
+        rows.extend({'slot': s, 'slot_label': SLOT_LABELS[s], 'player': None} for _ in range(max(0, missing)))
+
+    going_in = sorted([p for p in starters_best if p['slot'] in BENCH_SLOTS], key=lambda p: -p['eff_proj'])
+    going_out = sorted([p for p in starters_now if p['id'] not in best], key=lambda p: p['eff_proj'])
+    swaps = []
+    for p_in in going_in:
+        # Pair with the benched starter who shares a position when possible.
+        match = next((o for o in going_out if o['position'] == p_in['position']), going_out[0] if going_out else None)
+        if match:
+            going_out.remove(match)
+        swaps.append({'in': p_in, 'out': match, 'conf': beat_prob(p_in, match) if match else None,
+                      'gain': round(p_in['eff_proj'] - (match['eff_proj'] if match else 0), 1)})
+    # Starters to bench with no one better to bring in (e.g. out, nobody eligible).
+    for o in going_out:
+        swaps.append({'in': None, 'out': o, 'conf': None, 'gain': round(-o['eff_proj'], 1)})
+
+    bench = sorted(bench_best, key=lambda p: (p['position'] or '', -p['eff_proj']))
+    return {'rows': rows, 'swaps': swaps, 'bench': bench,
+            'proj_now': round(sum(p['eff_proj'] for p in starters_now), 1),
+            'proj_best': round(sum(p['eff_proj'] for p in starters_best), 1),
+            'starters_now': starters_now, 'starters_best': starters_best}
+
+
+def _opponent(raw, team_id, week):
+    """The team id facing `team_id` in the matchup period containing `week`."""
+    periods = ((raw.get('settings') or {}).get('scheduleSettings') or {}).get('matchupPeriods') or {}
+    mp = next((int(k) for k, wks in periods.items() if week in wks), week)
+    for m in raw.get('schedule') or []:
+        if m.get('matchupPeriodId') != mp:
+            continue
+        home, away = (m.get('home') or {}).get('teamId'), (m.get('away') or {}).get('teamId')
+        if home == team_id:
+            return away
+        if away == team_id:
+            return home
+    return None
+
+
+def load_league(league_id, season, week, cfg, schedule, now_ms=None):
+    """One view per team in this league owned by any configured login."""
+    now_ms = now_ms if now_ms is not None else int(datetime.now(timezone.utc).timestamp() * 1000)
+    raw = fetch_league(league_id, season, week, cfg['cookies_for'].get(league_id))
+    settings = raw.get('settings') or {}
+    slot_counts = {int(k): v for k, v in ((settings.get('rosterSettings') or {}).get('lineupSlotCounts') or {}).items()
+                   if v and int(k) not in BENCH_SLOTS}
+    teams = raw.get('teams') or []
+    mine = [t for t in teams if cfg['swids'] & {o.upper() for o in t.get('owners') or []}]
+    if not mine:
+        raise LeagueError("Couldn't find your team in this league. ESPN_SWID (or ESPN_SWID_2, ...) must be "
+                          "the SWID cookie of an account that owns a team in it.")
+    return [_team_view(raw, settings, slot_counts, teams, t, league_id, season, week, schedule, now_ms)
+            for t in mine]
+
+
+def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week, schedule, now_ms):
+    players = parse_roster(mine, season, week, schedule, now_ms)
+    decisions = build_decisions(players, slot_counts)
+
+    opp = None
+    opp_id = _opponent(raw, mine['id'], week)
+    opp_team = next((t for t in teams if t['id'] == opp_id), None)
+    if opp_team:
+        opp_players = parse_roster(opp_team, season, week, schedule, now_ms)
+        opp_starters = [p for p in opp_players if p['slot'] not in BENCH_SLOTS]
+        opp = {'name': _team_name(opp_team),
+               'proj': round(sum(p['eff_proj'] for p in opp_starters), 1),
+               'win_now': win_prob(decisions['starters_now'], opp_starters),
+               'win_best': win_prob(decisions['starters_best'], opp_starters)}
+    rec = ((mine.get('record') or {}).get('overall') or {})
+    return {
+        'id': league_id, 'key': f"{league_id}-{mine['id']}", 'name': settings.get('name') or f'League {league_id}',
+        'team_name': _team_name(mine), 'team_id': mine['id'],
+        'record': f"{rec.get('wins', 0)}-{rec.get('losses', 0)}" + (f"-{rec['ties']}" if rec.get('ties') else ''),
+        'espn_url': LEAGUE_URL.format(league=league_id, team=mine['id']),
+        'players': players, 'opponent': opp, **decisions,
+    }
+
+
+def load_all(season, week=None):
+    """(week, [team view or {'id', 'key', 'error'}]) for every team the
+    configured logins own, leagues fetched in parallel."""
+    cfg = config()
+    if not cfg['leagues']:
+        return week, []
+    week = week or current_week(season)
+    schedule = pro_schedule(season)
+
+    def one(lid):
+        try:
+            return load_league(lid, season, week, cfg, schedule)
+        except LeagueError as e:
+            return [{'id': lid, 'key': lid, 'error': str(e)}]
+        except Exception as e:  # malformed response, etc.
+            return [{'id': lid, 'key': lid, 'error': f'Something went wrong reading this league ({e.__class__.__name__}).'}]
+
+    with ThreadPoolExecutor(max_workers=len(cfg['leagues'])) as pool:
+        return week, [team for teams in pool.map(one, cfg['leagues']) for team in teams]

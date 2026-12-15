@@ -8556,6 +8556,90 @@ def _attach_actual_to_nfl_sim_game(g, home_rows, away_rows):
             flat.update(group)
         row['actual_stats'] = flat
 
+def _start_sit_call(conf):
+  """Confidence -> (label, tone) for a start/sit call. Thresholds are on the
+  calibrated P(starter outscores the best bench option)."""
+  if conf is None:
+    return None, 'neutral'
+  if conf >= 0.75:
+    return 'Clear start', 'good'
+  if conf >= 0.6:
+    return 'Lean start', 'good'
+  if conf >= 0.55:
+    return 'Slight lean', 'neutral'
+  return 'Coin flip', 'warn'
+
+
+@app.route('/nfl/start-sit')
+def nfl_start_sit():
+  """Start/sit for the user's own ESPN leagues (espn_fantasy.py): best legal
+  lineup, the swaps to get there, how sure each call is, injuries, byes, our
+  defense-vs-position matchup grade and the latest news per player."""
+  import espn_fantasy
+  season, _ = nfl_api.get_current_week()
+  cfg = espn_fantasy.config()
+  week, leagues, error = None, [], None
+  if cfg['leagues']:
+    try:
+      week, leagues = espn_fantasy.load_all(season, request.args.get('week', type=int))
+    except espn_fantasy.LeagueError as e:
+      error = str(e)
+
+  players = [p for lg in leagues if not lg.get('error') for p in lg['players']]
+  profile = _nfl_league_defense_profile(season) if players else {}
+  since = (datetime.now(timezone.utc) - timedelta(days=4)).strftime('%Y-%m-%d')
+  news = {}
+  ids = {str(p['id']) for p in players}
+  if ids:
+    for n in (NewsSentiment.query.filter(NewsSentiment.sport == 'NFL', NewsSentiment.player_id.in_(ids),
+                                         NewsSentiment.published_at >= since)
+              .order_by(NewsSentiment.published_at.desc()).all()):
+      # The feed tags every player an article mentions anywhere; only keep
+      # headlines that are actually about this player.
+      last = (n.player_name or '').replace(' Jr.', '').replace(' III', '').replace(' II', '').split(' ')[-1]
+      if last and last.lower() in (n.headline or '').lower():
+        news.setdefault(n.player_id, n)
+  for p in players:
+    p['matchup'] = (_nfl_build_matchup_card(profile, str(p['opp_id']), p['position'])
+                    if p['opp_id'] and p['position'] in ('QB', 'RB', 'WR', 'TE') else None)
+    p['news'] = news.get(str(p['id']))
+    p['kickoff'] = (datetime.fromtimestamp(p['kickoff_ms'] / 1000, timezone.utc).astimezone(_ET)
+                    if p['kickoff_ms'] else None)
+  for lg in leagues:
+    for r in lg.get('rows', []):
+      r['call'], r['tone'] = _start_sit_call(r.get('conf'))
+    for s in lg.get('swaps', []):
+      i, o = s['in'], s['out']
+      if o and o['out']:
+        s['flag'], s['tone'] = ('Bye', 'red') if o['bye'] else ('Out', 'red')
+        s['why'] = f"{o['name']} is {'on bye' if o['bye'] else 'ruled out'}. Anyone beats zero."
+      elif not i:
+        s['flag'], s['tone'], s['why'] = 'Bench', 'navy', 'Nobody on your bench can fill this slot: check waivers.'
+      elif s['conf'] is not None and s['conf'] < 0.55:
+        s['flag'], s['tone'], s['why'] = 'Coin flip', 'gold', 'Nearly identical ranges. Either choice is fine.'
+      else:
+        s['flag'], s['tone'] = ('Clear call', 'navy') if (s['conf'] or 0) >= 0.75 else ('Lean', 'navy')
+        why = f"{i['name']} projects {s['gain']:.1f} more points"
+        if i.get('matchup') and o and o.get('matchup'):
+          g = i['matchup']['grade']
+          why += f" with {'an' if g[0] in 'AF' else 'a'} {g} matchup to {o['name'].split(' ')[-1]}'s {o['matchup']['grade']}"
+        s['why'] = why + '.'
+    if not lg.get('error'):
+      gone = [s['out'] for s in lg['swaps'] if s['out'] and s['out']['out']]
+      gain = lg['proj_best'] - lg['proj_now']
+      bits = []
+      if gone:
+        bits.append(f"{len(gone)} starter{' is' if len(gone) == 1 else 's are'} out or on bye.")
+      if gain >= 0.1:
+        bits.append(f"These swaps add {gain:.1f} projected points.")
+      lg['summary'] = ' '.join(bits) or 'Every starter is the best option you have.'
+      kicks = [p['kickoff'] for p in lg['starters_best'] if p.get('kickoff') and not p['locked']]
+      lg['next_kick'] = min(kicks) if kicks else None
+
+  return render_template('nfl_start_sit.html', configured=bool(cfg['leagues']), leagues=leagues,
+                         week=week, season=season, error=error)
+
+
 @app.route('/nfl/simulations')
 def nfl_simulations_page():
   """Shows this week's stored game-simulation results (NflSimResult/
@@ -11240,6 +11324,39 @@ def _simulate_nfl_week():
 SNAPSHOT_LOOKAHEAD_HOURS = 6
 
 
+def _check_fantasy_lineups():
+  """Every 10 minutes: Discord alert when a starter in one of the user's ESPN
+  lineups (espn_fantasy.py) is out, on IR, suspended or on bye before their
+  game locks, naming the best replacement. Once per (league, week, player,
+  status), so a later status change (Q -> Out) still alerts."""
+  import espn_fantasy
+  if not espn_fantasy.config()['leagues']:
+    return
+  try:
+    with app.app_context():
+      season, _ = nfl_api.get_current_week()
+      week, leagues = espn_fantasy.load_all(season)
+      for lg in leagues:
+        if lg.get('error'):
+          continue
+        for s in lg['swaps']:
+          o, rep = s['out'], s['in']
+          if not o or not o['out'] or o['locked']:
+            continue
+          why = 'on bye' if o['bye'] else {'OUT': 'ruled out', 'INJURY_RESERVE': 'on IR',
+                                            'SUSPENSION': 'suspended'}.get(o['injury'], o['injury'].lower())
+          desc = f"**{o['name']}** ({o['position']}, {o['team'] or 'FA'}) is {why} but in your lineup."
+          desc += (f"\nStart **{rep['name']}** ({rep['position']}, {rep['team']}, {rep['proj']} proj) instead."
+                   if rep else "\nNobody on your bench can fill that slot: check waivers.")
+          _send_alert('fantasy_lineup', {'embeds': [{
+              'title': f"{lg['team_name']}: lineup change needed",
+              'description': desc, 'url': lg['espn_url'], 'color': 0xFF7A1A,
+              'footer': {'text': f"{lg['name']} · Week {week}"}}]},
+              dedupe_key=f"ffl:{lg['key']}:{season}:{week}:{o['id']}:{'BYE' if o['bye'] else o['injury']}")
+  except Exception:
+    app.logger.exception('fantasy lineup check failed')
+
+
 def _snapshot_nfl_projections_job():
   """Every 15 minutes: refresh pregame projection snapshots while any NFL
   game kicks off within SNAPSHOT_LOOKAHEAD_HOURS, so the snapshot graded on
@@ -11471,6 +11588,9 @@ def _start_cache_warmer():
     # every 15 min, but a no-op unless an NFL game kicks off within 6 hours.
     scheduler.add_job(loader_state.job('NFL projection snapshot')(_snapshot_nfl_projections_job), 'interval',
                       minutes=15, id='nfl_projection_snapshot')
+    # ESPN fantasy lineups: starters ruled out or on bye (no-op until leagues are configured).
+    scheduler.add_job(loader_state.job('Fantasy lineup check')(_check_fantasy_lineups), 'interval',
+                      minutes=10, id='fantasy_lineup_check')
     scheduler.start()
     atexit.register(lambda: scheduler.shutdown(wait=False))
 
