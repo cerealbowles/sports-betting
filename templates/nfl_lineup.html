@@ -133,8 +133,8 @@
 <div class="lab-subnav">
     <div class="gy-seg" role="group" aria-label="Fantasy view">
         <a href="{{ url_for('nfl_start_sit') }}" class="gy-seg-a">My leagues</a>
-        <button type="button" class="on" id="dfs-view-tab-builder" aria-pressed="true" onclick="dfsShowView('builder')">Builder</button>
-        <button type="button" id="dfs-view-tab-rankings" aria-pressed="false" onclick="dfsShowView('rankings')">Rankings</button>
+        <span class="gy-seg-a on" aria-current="page">Builder</span>
+        <a href="{{ url_for('nfl_players', week=week_ctx.week) }}" class="gy-seg-a">Players</a>
         <a href="{{ url_for('nfl_compare', week=week_ctx.week) }}" class="gy-seg-a">Compare</a>
         <a href="{{ url_for('nfl_recap_page') }}" class="gy-seg-a">Recap</a>
     </div>
@@ -145,10 +145,6 @@
     </div>
 </div>
 
-<div id="dfs-view-rankings-panel" hidden>
-<p class="dfs-subhead">This app's DFS model, scored for FanDuel (half PPR), for every skill player and DST in this week's slate. For your season-long leagues, Start/Sit and Players use ESPN's projection. Click a name for their recent game log and any news coverage.</p>
-{% include "_nfl_player_rankings.html" %}
-</div>
 
 <div id="dfs-view-builder-panel" class="lab">
 
@@ -516,17 +512,9 @@
 {% block scripts %}
 <script type="application/json" id="lab-draws">{{ {'target': target, 'builds': builds | selectattr('res') | map(attribute='key') | list, 'draws': (builds | selectattr('res') | map(attribute='res') | map(attribute='draws') | list)} | tojson }}</script>
 <script>
-function dfsShowView(view) {
-    var showRankings = view === 'rankings';
-    document.getElementById('dfs-view-builder-panel').hidden = showRankings;
-    document.getElementById('dfs-view-rankings-panel').hidden = !showRankings;
-    [['dfs-view-tab-builder', !showRankings], ['dfs-view-tab-rankings', showRankings]].forEach(function (t) {
-        var el = document.getElementById(t[0]); el.classList.toggle('on', t[1]); el.setAttribute('aria-pressed', t[1] ? 'true' : 'false');
-    });
-}
 document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
     var d = new Date(el.getAttribute('data-utc'));
-    if (!isNaN(d)) el.textContent = d.toLocaleDateString([], { weekday: 'short' }).toUpperCase() + ' ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    if (!isNaN(d)) el.textContent = d.toLocaleDateString([], { weekday: 'short' }) + ' ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 });
 function dfsToggleGroup(checked, slot) {
     document.querySelectorAll('#dfs-game-form input[name=games]' + (slot ? '[data-slot="' + slot + '"]' : '')).forEach(function (cb) {

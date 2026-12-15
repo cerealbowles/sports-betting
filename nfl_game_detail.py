@@ -19,6 +19,7 @@ the plan this was built from:
     against yet. Trends/H2H below return [] until that exists; recent-form
     rows show real SU (straight-up) results only.
 """
+import time
 from datetime import datetime
 
 import game_math as gm
@@ -32,12 +33,27 @@ import team_venues
 
 # ── Locate the game ──────────────────────────────────────────────────────────
 
+_FIND_MEMO = {}
+_FIND_TTL = 20   # one page view calls this twice (route + build_game_detail)
+
+
 def find_game(game_id):
     """Returns (game_dict, season, week) for an NFL game_id by searching the
     current week and its immediate neighbors — build_week_schedule_context()
     is already cached (schedule-page page loads warm it), so this doesn't
     cost an extra ESPN fetch in the common case of a game the user just
-    tapped from /nfl. Returns (None, None, None) if not found in that window."""
+    tapped from /nfl. Returns (None, None, None) if not found in that window.
+    Results are reused for _FIND_TTL seconds so a single page view doesn't
+    rebuild the week twice."""
+    hit = _FIND_MEMO.get(str(game_id))
+    if hit and time.time() - hit[0] < _FIND_TTL:
+        return hit[1]
+    result = _find_game(game_id)
+    _FIND_MEMO[str(game_id)] = (time.time(), result)
+    return result
+
+
+def _find_game(game_id):
     season, current_week = nfl_api.get_current_week()
     tried = set()
     for w in (current_week, current_week - 1, current_week + 1):

@@ -17,7 +17,7 @@
 {% if game.status == 'Final' and game.graded %}
 <div class="mc-wrap">
     <div class="mc-chips">
-        {% for key, label in [('ml', 'ML'), ('spread', 'SPREAD')] %}
+        {% for key, label in [('ml', 'ML'), ('spread', 'Spread')] %}
         {% set g = game.graded.get(key) %}
         <div class="mc-chip mc-result{{ '' if not g else (' mc-result-push' if g.won is none else (' mc-result-win' if g.won else ' mc-result-loss')) }}">
             <span class="mc-t">{{ label }}</span>
@@ -229,7 +229,7 @@
            against actual margins, not derived from the win-prob model's
            logit like the old spread_proxy.py was. #}
         <div class="mc-chip{{ ' mc-confidence-' ~ mc_sp_conf_level if mc_sp_model_ok }}{{ ' mc-hot' if mc_sp_model_ok and mc_sp_has and mc_sp_ok and mc_sp_validated and mc_sp_pts >= MC_HOT }}{{ ' mc-tappable' if mc_sp_model_ok }}{{ ' mc-chip-active' if mc_factors_default == 'spread' }}" data-mc-kind="spread" title="{% if mc_sp_model_ok %}{% if mc_sp_validated %}Model predicted spread{% else %}Unproven for {{ game.sport }}: this model hasn't beaten break-even out-of-sample here — treat with caution{% endif %}{% else %}No model spread{% endif %}"{% if mc_sp_model_ok %} onclick="event.stopPropagation(); openModelFactors('{{ game.game_key }}', 'spread')"{% endif %}>
-            {{ move_header('SPREAD', game.spread_movement_profile, spread_movement_stat(game.spread_movement_profile, game.sport)) }}
+            {{ move_header('Spread', game.spread_movement_profile, spread_movement_stat(game.spread_movement_profile, game.sport)) }}
             {{ dow_tag(game.dow, spread_dow_stat(game.dow, game.sport)) }}
             {% if mc_sp_model_ok %}
             <span class="mc-big">{{ mc_sp_model_fav_val | round(1) }}</span>
@@ -280,7 +280,7 @@
 
             {# Spread row #}
             <div class="mc-row">
-                <span class="mc-lbl">SPREAD</span>
+                <span class="mc-lbl">Spread</span>
                 {% if mc_sp_has and mc_sp_ok %}
                 <div><div class="mc-val mc-mkt">{{ mc_sp_home_label }}</div><div class="mc-sub">{{ mc_sp_mkt_home | round(1) }}% cover</div></div>
                 <div><div class="mc-val mc-mdl">{{ mc_sp_home_label.split(' ')[0] }} {{ mc_sp_mdl_home | round(1) }}%</div><div class="mc-sub{{ ' mc-unproven' if not mc_sp_validated }}">{{ 'cover (model)' if mc_sp_validated else 'cover (unproven)' }}</div></div>

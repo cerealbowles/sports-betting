@@ -180,13 +180,14 @@ def _sqlite_wal_mode(dbapi_conn, _record):
 
 _STYLES_MTIME = str(int(os.path.getmtime(os.path.join(app.static_folder, 'styles.css'))))
 _LOADER_MTIME = str(int(os.path.getmtime(os.path.join(app.static_folder, 'loader.js'))))
+_MAIN_MTIME = str(int(os.path.getmtime(os.path.join(app.static_folder, 'main.js'))))
 
 
 @app.context_processor
 def _inject_asset_version():
-    """Cache-bust styles.css and loader.js so browsers (and the service
+    """Cache-bust styles.css, loader.js and main.js so browsers (and the service
     worker's cache-first /static/ handling) pick up changes without a hard refresh."""
-    return {'styles_version': _STYLES_MTIME, 'loader_version': _LOADER_MTIME}
+    return {'styles_version': _STYLES_MTIME, 'loader_version': _LOADER_MTIME, 'main_version': _MAIN_MTIME}
 
 
 _GZIP_TYPES = ('text/html', 'text/css', 'application/json', 'application/javascript', 'text/javascript')
@@ -3392,6 +3393,9 @@ def _load_favorites():
     data = json.loads((s.favorite_teams_json if s else '') or '{}')
   except (TypeError, ValueError):
     return {}
+  if data == {}:
+    # Never set: this is The Bear Den. Removing them later saves {"NFL": []}.
+    return {'NFL': ['Chicago Bears']}
   return data if isinstance(data, dict) else {}
 
 
@@ -9954,7 +9958,12 @@ def _matchup_board(day):
   hit = _matchup_board_cache.get(key)
   if hit and time.time() - hit[0] < _MATCHUP_BOARD_TTL:
     return hit[1]
-  board = _build_nfl_matchup_board(day)
+  # Another worker may already have built it (shared_cache is on disk).
+  import shared_cache
+  board = shared_cache.get(f'matchup_board:{key}', _MATCHUP_BOARD_TTL)
+  if board is None:
+    board = _build_nfl_matchup_board(day)
+    shared_cache.put(f'matchup_board:{key}', board)
   _matchup_board_cache[key] = (time.time(), board)
   return board
 

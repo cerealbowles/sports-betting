@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 import unicodedata
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
@@ -113,10 +114,23 @@ def _migrate(c):
             c.execute(f'ALTER TABLE odds_snapshot ADD COLUMN {col} {col_type}')
 
 
+_schema_ready = False
+_schema_lock = threading.Lock()
+
+
 def _conn():
+    """A connection with the schema guaranteed. The CREATE/ALTER pass runs
+    once per process: it used to run on every connection, and a single NFL
+    game page opens ~130, which on the live database cost seconds."""
+    global _schema_ready
     c = sqlite3.connect(_DB_PATH, check_same_thread=False)
-    c.executescript(_CREATE)
-    _migrate(c)
+    if not _schema_ready:
+        with _schema_lock:
+            if not _schema_ready:
+                c.executescript(_CREATE)
+                _migrate(c)
+                c.commit()
+                _schema_ready = True
     return c
 
 
@@ -199,17 +213,26 @@ def recent_moves(limit=20):
         return []
 
 
+_pregame_saved = {}
+
+
 def save_pregame(sport, game_key, payload):
     """Overwrite the stored pre-game odds display payload for a game. Called on
     every pre-game refresh, so once a game starts (and callers stop saving) the
-    row holds the last odds seen before kickoff."""
+    row holds the last odds seen before kickoff. Skips the write when this
+    process already saved the identical payload: page renders call this for
+    every game, and the odds rarely change between two views."""
+    blob = json.dumps(payload, sort_keys=True)
+    if _pregame_saved.get((sport, game_key)) == blob:
+        return
     try:
         with _conn() as c:
             c.execute(
                 'INSERT OR REPLACE INTO pregame_odds (sport, game_key, payload, recorded_at) '
                 'VALUES (?,?,?,?)',
-                (sport, game_key, json.dumps(payload), datetime.now(timezone.utc).isoformat()),
+                (sport, game_key, blob, datetime.now(timezone.utc).isoformat()),
             )
+        _pregame_saved[(sport, game_key)] = blob
     except Exception:
         pass
 

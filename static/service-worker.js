@@ -9,7 +9,7 @@
 // offline error is shown; a branded offline.html is a reasonable v2 addition,
 // deliberately deferred here to keep this pass scoped to installability.
 
-const CACHE_NAME = 'spooky-shell-v4';
+const CACHE_NAME = 'spooky-shell-v5';  // v5: Bear Den icons, versioned main.js
 const PAGE_CACHE = 'dm-pages-v1';
 const PAGE_CACHE_MAX = 30;
 const SHELL_ASSETS = [

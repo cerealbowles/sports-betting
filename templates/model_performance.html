@@ -225,6 +225,19 @@
     </div>
 </div>
 
+<details class="mp-key">
+    <summary>What these numbers mean</summary>
+    <dl>
+        <dt>Accuracy</dt><dd>How often the side the model favored actually won.</dd>
+        <dt>Brier score</dt><dd>How close the stated win chances were to what happened. Lower is better; 0.25 is a coin flip.</dd>
+        <dt>ROI</dt><dd>Profit per dollar bet, if you'd bet every pick at the listed price.</dd>
+        <dt>Edge / EV</dt><dd>How much better the model's chance is than the price implies, and the expected profit per dollar from that gap.</dd>
+        <dt>CLV</dt><dd>Closing-line value: whether the price moved your way before the game. Beating the closing line is the best sign a pick was smart, win or lose.</dd>
+        <dt>Kelly</dt><dd>A bet-sizing rule that stakes more when the edge is bigger, capped in Settings.</dd>
+        <dt>Pick Score / Sharp Score</dt><dd>0–100 confidence scores used to rank picks; Sharp Score also weighs how the line is moving.</dd>
+    </dl>
+</details>
+
 {% if total == 0 %}
 <div class="card mp-empty">No predictions logged yet for {{ sport }}. <a href="{{ url_for(sport_meta.schedule_endpoint) }}">Visit the {{ sport }} page →</a></div>
 {% else %}

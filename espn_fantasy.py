@@ -26,6 +26,8 @@ from datetime import datetime, timezone
 
 import requests
 
+import shared_cache
+
 API = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}'
 SCOREBOARD = 'https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard'
 PLAYER_URL = 'https://www.espn.com/nfl/player/_/id/{id}'
@@ -95,6 +97,12 @@ def _get(url, params, key, ttl, cookies=None, headers=None):
         hit = _cache.get(key)
     if hit and now - hit[1] < ttl:
         return hit[0]
+    # Shared across gunicorn workers, so one worker's ESPN fetch serves all.
+    shared = shared_cache.get('espn:' + key, ttl)
+    if shared is not None:
+        with _cache_lock:
+            _cache[key] = (shared, now)
+        return shared
     try:
         r = requests.get(url, params=params, cookies=cookies or None, headers=headers, timeout=15)
     except requests.RequestException as e:
@@ -113,6 +121,7 @@ def _get(url, params, key, ttl, cookies=None, headers=None):
     data = r.json()
     with _cache_lock:
         _cache[key] = (data, now)
+    shared_cache.put('espn:' + key, data)
     return data
 
 
