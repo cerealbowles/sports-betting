@@ -208,7 +208,7 @@
     <div class="mp-controls">
         <label class="gy-field mp-sport">Sport
             <select onchange="location.href=this.value" aria-label="Sport">
-                {% for code in sports %}
+                {% for code in sports if in_season(code) or code == sport %}
                 {% set _ = _qs.update({'sport': code}) %}
                 <option value="{{ url_for('model_performance', **_qs) }}"{% if code == sport %} selected{% endif %}>{{ code }}</option>
                 {% endfor %}

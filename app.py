@@ -145,6 +145,17 @@ def _get_season_phase(sport):
 
 app.jinja_env.globals['season_phase'] = _get_season_phase
 
+
+def in_season(sport):
+  """False only when the sport's own schedule says it's the offseason
+  (MLB and the WNBA in winter): those sports drop out of the sport tabs,
+  Today and the background refreshes until their preseason window opens.
+  A failed season lookup (None) keeps the sport visible."""
+  return _get_season_phase(sport) != 'offseason'
+
+
+app.jinja_env.globals['in_season'] = in_season
+
 # DB_PATH can be overridden via env var — used to mount a persistent Docker volume.
 # Defaults to ./instance/bets.db for local dev (matches Flask's default instance folder).
 _DB_PATH = os.environ.get('DB_PATH', os.path.join(app.instance_path, 'bets.db'))
@@ -4392,6 +4403,10 @@ _HUB_SPORTS = [
 ]
 
 
+def _active_hub_sports():
+  return [e for e in _HUB_SPORTS if in_season(e[0])]
+
+
 @contextmanager
 def _cache_only(*modules):
     """Makes the given API modules' _cached_get serve whatever's already
@@ -4733,11 +4748,11 @@ def _do_rebuild_hub_cache(live):
   # fixed routes with no args, so resolving them inside a throwaway
   # test_request_context works the same as doing it from a real request.
   with app.test_request_context():
-    hrefs = {sport: url_for(endpoint) for sport, icon, endpoint in _HUB_SPORTS}
+    hrefs = {sport: url_for(endpoint) for sport, icon, endpoint in _active_hub_sports()}
 
-  with ThreadPoolExecutor(max_workers=len(_HUB_SPORTS)) as pool:
+  with ThreadPoolExecutor(max_workers=max(1, len(_active_hub_sports()))) as pool:
     futures = [pool.submit(_hub_sport_data, sport, icon, hrefs[sport], today_str, live)
-               for sport, icon, endpoint in _HUB_SPORTS]
+               for sport, icon, endpoint in _active_hub_sports()]
     results = [f.result() for f in futures]
 
   for summary, picks in results:
@@ -4759,7 +4774,7 @@ def _hub_from_slices(skip=()):
   today = datetime.now(_ET).date()
   today_str = today.strftime('%Y-%m-%d')
   results, oldest = [], time.time()
-  for sport, icon, endpoint in _HUB_SPORTS:
+  for sport, icon, endpoint in _active_hub_sports():
     hit = loader_state.get_slice(f'hub-{sport}', _HUB_SLICE_MAX_AGE)
     if hit and hit[1]['day'] == today_str and sport not in skip:
       oldest = min(oldest, hit[0])
@@ -4886,7 +4901,7 @@ def _hub_loader_page():
   never keeps it as the page's "last saved" copy."""
   sources = [{'key': sport, 'label': f'{icon} {sport}', 'detail': 'Scores, odds and the model',
               'url': url_for('api_hub_sport', sport=sport)}
-             for sport, icon, _endpoint in _HUB_SPORTS]
+             for sport, icon, _endpoint in _active_hub_sports()]
   resp = make_response(render_template('hub_loading.html', sources=sources))
   resp.headers['Cache-Control'] = 'no-store'
   resp.headers['X-DM-Loader'] = '1'
@@ -11117,6 +11132,8 @@ def _warm_all_caches(send_daily: bool = False, send_alerts: bool = True):
                                ('NBA', nba_api.build_schedule_context, False),
                                ('WNBA', wnba_api.build_schedule_context, False),
                                ('CBB', cbb_api.build_schedule_context, False)]:
+        if not in_season(name):
+            continue
         try:
             result = fn()
             schedule = result.get('days') if is_week else result
@@ -11214,6 +11231,8 @@ def _check_finalized_games():
                                ('CBB',  cbb_api.build_schedule_context, False),
                                ('NFL',  nfl_api.build_week_schedule_context, True),
                                ('CFB',  cfb_api.build_week_schedule_context, True)]:
+        if not in_season(name):
+            continue
         try:
             result = fn()
             schedule = result.get('days') if is_week else result

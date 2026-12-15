@@ -783,7 +783,7 @@ def get_season_phase():
         start, end = s.get(start_key), s.get(end_key)
         if start and end and start <= today <= end:
             return phase
-    return None  # true offseason — nothing to flag
+    return 'offseason'  # the season's dates loaded and today is in none of them
 
 
 def build_schedule_context(target_date=None):

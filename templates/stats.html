@@ -16,7 +16,7 @@
         {% endif %}
     </div>
     <nav class="stats-sport-switch" aria-label="Sport">
-        {% for sp in sports %}
+        {% for sp in sports if in_season(sp) or sp == sport %}
         <a href="{{ url_for('stats_page', sport=sp) }}"{% if sp == sport %} class="active" aria-current="page"{% endif %}>{{ sp }}</a>
         {% endfor %}
     </nav>

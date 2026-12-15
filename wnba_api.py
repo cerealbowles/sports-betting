@@ -742,6 +742,13 @@ def get_season_phase():
         t = data['leagues'][0]['season']['type']['type']
     except (KeyError, IndexError, TypeError):
         return None
+    # Outside the season's own date window (ESPN keeps showing last season's
+    # regular-season type until the next one is posted) or type 4 is the
+    # offseason: an explicit value, so a fetch failure (None) never hides a sport.
+    season = data['leagues'][0]['season']
+    start, end, today = (season.get('startDate') or '')[:10], (season.get('endDate') or '')[:10], _today_et()
+    if t == 4 or (start and end and not start <= today <= end):
+        return 'offseason'
     return {1: 'preseason', 2: 'regular', 3: 'postseason'}.get(t)
 
 

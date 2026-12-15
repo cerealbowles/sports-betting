@@ -34,7 +34,7 @@
    A sport outside its regular season gets a small dot, not a pill. #}
 <nav class="sp-nav" aria-label="Sport and view">
     <div class="sp-sports">
-        {% for label, endpoint in _sp_list %}{% set _ph = season_phase(label) %}
+        {% for label, endpoint in _sp_list if in_season(label) or label == current_sport %}{% set _ph = season_phase(label) %}
         <a href="{{ url_for(endpoint) }}" class="sp-sport{{ ' on' if label == current_sport }}"{% if label == current_sport %} aria-current="page"{% endif %}>{{ label }}{% if _ph in ('preseason', 'postseason') %}<i class="sp-dot" title="{{ _ph | capitalize }}"><span class="sr-only"> ({{ _ph }})</span></i>{% endif %}</a>
         {% endfor %}
     </div>
