@@ -113,7 +113,7 @@ class TestEspnFantasy(unittest.TestCase):
                           'roster': {'entries': [entry(50, 1, 18.0, 0, team=14)]}}],
                'schedule': [{'matchupPeriodId': 15, 'home': {'teamId': 2}, 'away': {'teamId': 1}}]}
         cfg = {'cookies_for': {}, 'swids': {'{ABC-123}'}, 'leagues': ['1']}
-        with mock.patch.object(ef, 'fetch_league', return_value=raw):
+        with mock.patch.object(ef, 'fetch_league', return_value=raw), mock.patch.object(ef, 'fetch_players', return_value=[]):
             [lg] = ef.load_league('1', SEASON, WEEK, cfg, SCHEDULE, NOW_MS)
         self.assertEqual(lg['key'], '1-1')
         self.assertEqual(lg['team_name'], 'Mine')
@@ -123,7 +123,7 @@ class TestEspnFantasy(unittest.TestCase):
 
     def test_load_league_wrong_swid(self):
         raw = {'settings': {}, 'teams': [{'id': 1, 'owners': ['{other}'], 'roster': {'entries': []}}]}
-        with mock.patch.object(ef, 'fetch_league', return_value=raw):
+        with mock.patch.object(ef, 'fetch_league', return_value=raw), mock.patch.object(ef, 'fetch_players', return_value=[]):
             with self.assertRaises(ef.LeagueError):
                 ef.load_league('1', SEASON, WEEK, {'cookies_for': {}, 'swids': {'{ME}'}}, SCHEDULE, NOW_MS)
 
@@ -144,11 +144,91 @@ class TestEspnFantasy(unittest.TestCase):
                          {'id': 4, 'name': 'B', 'owners': ['{TWO}'], 'roster': {'entries': roster()}},
                          {'id': 5, 'name': 'Other', 'owners': ['{THREE}'], 'roster': {'entries': []}}]}
         cfg = {'cookies_for': {}, 'swids': {'{ONE}', '{TWO}'}}
-        with mock.patch.object(ef, 'fetch_league', return_value=raw) as f:
+        with mock.patch.object(ef, 'fetch_league', return_value=raw) as f, mock.patch.object(ef, 'fetch_players', return_value=[]):
             teams = ef.load_league('9', SEASON, WEEK, cfg, SCHEDULE, NOW_MS)
         self.assertEqual(f.call_count, 1)
         self.assertEqual([t['team_name'] for t in teams], ['A', 'B'])
         self.assertEqual({t['key'] for t in teams}, {'9-1', '9-4'})
+
+    def test_best_lineup_matches_exact_optimizer(self):
+        cands = [(p, p['eff_proj']) for p in self.players]
+        total, chosen = ef.best_lineup(cands, self.slots)
+        best = ef.optimize(self.players, self.slots)
+        by = {p['id']: p for p in self.players}
+        self.assertAlmostEqual(total, sum(by[i]['eff_proj'] for i in best), places=1)
+        self.assertEqual({p['id'] for p, _ in chosen}, set(best))
+
+    def _with_weeks(self, players, weeks, later=None):
+        for p in players:
+            p['weekly'] = {w: (p['eff_proj'] if w == weeks[0] else (later or {}).get(p['id'], p['eff_proj'])) for w in weeks}
+        return players
+
+    def fa(self, pid, pos_id, pts_by_week, team=14):
+        e = {'status': 'FREEAGENT', 'player': {'id': pid, 'fullName': f'FA{pid}', 'defaultPositionId': pos_id,
+             'proTeamId': team, 'eligibleSlots': ELIG[pos_id], 'ownership': {'percentOwned': 12.0, 'percentChange': 3.1},
+             'stats': [{'seasonId': SEASON, 'scoringPeriodId': w, 'statSourceId': 1, 'statSplitTypeId': 1,
+                        'appliedTotal': v} for w, v in pts_by_week.items()]}}
+        sched = dict(SCHEDULE)
+        sched[team] = {'abbrev': 'T14', 'games': {w: {'kickoff_ms': LATER, 'opp': 1, 'home': True, 'game_id': '9'} for w in pts_by_week}}
+        return ef._fa_view(e, SEASON, WEEK, list(pts_by_week), sched, NOW_MS)
+
+    def test_pickup_finds_upgrade_and_right_drop(self):
+        weeks = [WEEK, WEEK + 1]
+        players = self._with_weeks(self.players, weeks)
+        qb = self.fa(90, 1, {WEEK: 26.0, WEEK + 1: 25.0})       # beats the 20-pt QB both weeks
+        dud = self.fa(91, 3, {WEEK: 1.0, WEEK + 1: 1.0})        # helps nobody
+        picks = ef.score_pickups(players, [qb, dud], self.slots, weeks, weeks)
+        self.assertEqual([p['player']['id'] for p in picks], [90])
+        self.assertAlmostEqual(picks[0]['gain_matchup'], 11.0, places=1)   # (26-20) + (25-20)
+        # Dropped player must not cost points: a bench guy, never the QB being replaced... or the
+        # replaced QB itself (also zero-cost). Either way the gain stays the full upgrade.
+        self.assertNotIn(picks[0]['drop']['id'], {2, 4, 5, 10, 11})
+
+    def test_pickups_are_a_sequence_with_distinct_drops(self):
+        weeks = [WEEK]
+        players = self._with_weeks(self.players, weeks)
+        fas = [self.fa(300 + i, 3, {WEEK: 30.0 - i}) for i in range(4)]     # four great WRs
+        picks = ef.score_pickups(players, fas, self.slots, weeks, weeks)
+        drops = [p['drop']['id'] for p in picks]
+        self.assertEqual(len(drops), len(set(drops)))
+        self.assertTrue(all(p['gain_matchup'] > 0 for p in picks))
+        gains = [p['gain_matchup'] for p in picks]
+        self.assertEqual(gains, sorted(gains, reverse=True))
+
+    def test_pickup_skips_fa_whose_game_started(self):
+        qb = self.fa(92, 1, {WEEK: 40.0})
+        sched_started = dict(SCHEDULE)
+        e = {'status': 'FREEAGENT', 'player': {'id': 93, 'fullName': 'Late', 'defaultPositionId': 1, 'proTeamId': 16,
+             'eligibleSlots': ELIG[1], 'stats': [{'seasonId': SEASON, 'scoringPeriodId': WEEK, 'statSourceId': 1,
+             'statSplitTypeId': 1, 'appliedTotal': 40.0}]}}
+        sched_started[16] = {'abbrev': 'T16', 'games': {WEEK: {'kickoff_ms': EARLIER, 'opp': 1, 'home': True, 'game_id': '8'}}}
+        late = ef._fa_view(e, SEASON, WEEK, [WEEK], sched_started, NOW_MS)
+        self.assertEqual(late['weekly'][WEEK], 0.0)
+        self.assertEqual(qb['weekly'][WEEK], 40.0)
+
+    def test_best_available_groups_by_position(self):
+        fas = [self.fa(100 + i, 2, {WEEK: float(i)}) for i in range(5)] + [self.fa(200, 16, {WEEK: 9.0})]
+        avail = dict(ef.best_available(fas, [WEEK]))
+        self.assertEqual([f['proj'] for f in avail['RB']], [4.0, 3.0, 2.0])
+        self.assertEqual(avail['D/ST'][0]['id'], 200)
+
+    def test_two_week_matchup_counts_both_weeks(self):
+        raw = {'settings': {'name': 'Playoffs', 'rosterSettings': {'lineupSlotCounts': SLOTS},
+                            'scheduleSettings': {'matchupPeriods': {'15': [16, 15]}}},
+               'status': {'finalScoringPeriod': 16},
+               'teams': [{'id': 1, 'name': 'Mine', 'owners': ['{ME}'], 'roster': {'entries': roster()}},
+                         {'id': 2, 'name': 'Them', 'owners': ['{X}'], 'roster': {'entries': [entry(50, 1, 18.0, 0, team=14)]}}],
+               'schedule': [{'matchupPeriodId': 15, 'home': {'teamId': 1}, 'away': {'teamId': 2}}]}
+        future = [{'player': {'id': 50, 'proTeamId': 14, 'stats': [{'seasonId': SEASON, 'scoringPeriodId': w,
+                   'statSourceId': 1, 'statSplitTypeId': 1, 'appliedTotal': 18.0} for w in (15, 16)]}}]
+        sched = {k: dict(v, games={**v['games'], **({16: dict(v['games'][15])} if 15 in v['games'] else {})}) for k, v in SCHEDULE.items()}
+        cfg = {'cookies_for': {}, 'swids': {'{ME}'}}
+        with mock.patch.object(ef, 'fetch_league', return_value=raw), \
+             mock.patch.object(ef, 'fetch_players', side_effect=lambda *a, **k: [] if k.get('free_agents') else future):
+            [lg] = ef.load_league('1', SEASON, WEEK, cfg, sched, NOW_MS)
+        self.assertEqual(lg['opponent']['weeks'], [15, 16])
+        self.assertAlmostEqual(lg['opponent']['proj'], 36.0, places=1)       # 18 + 18
+        self.assertEqual(lg['matchup_weeks'], [15, 16])
 
 
 if __name__ == '__main__':

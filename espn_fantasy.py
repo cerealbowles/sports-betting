@@ -16,6 +16,7 @@ Config (.env, passed through docker-compose), one set per espn.com login:
 Every team owned by ANY configured SWID shows up, so two logins in the same
 league give two team cards from one league fetch.
 """
+import json
 import math
 import os
 import threading
@@ -86,14 +87,14 @@ def config():
             'cookies_for': cookies_for, 'logins': sum(1 for a in accounts if a['swid'])}
 
 
-def _get(url, params, key, ttl, cookies=None):
+def _get(url, params, key, ttl, cookies=None, headers=None):
     now = time.time()
     with _cache_lock:
         hit = _cache.get(key)
     if hit and now - hit[1] < ttl:
         return hit[0]
     try:
-        r = requests.get(url, params=params, cookies=cookies or None, timeout=15)
+        r = requests.get(url, params=params, cookies=cookies or None, headers=headers, timeout=15)
     except requests.RequestException as e:
         if hit:
             return hit[0]
@@ -141,6 +142,24 @@ def fetch_league(league_id, season, week, cookies):
     params.append(('scoringPeriodId', week))
     return _get(f"{API.format(season=season)}/segments/0/leagues/{league_id}", params,
                 f'league_{season}_{league_id}_{week}', _TTL['league'], cookies)
+
+
+def fetch_players(league_id, season, weeks, cookies, free_agents=False, ids=None, limit=150):
+    """kona_player_info for this league (so appliedTotal uses its scoring),
+    with ESPN's weekly projections for every week in `weeks`: free agents and
+    waiver players (free_agents=True) or the given player ids."""
+    flt = {'filterStatsForSplitTypeIds': {'value': [1]}, 'filterStatsForSourceIds': {'value': [1]},
+           'filterStatsForScoringPeriodIds': {'value': list(weeks)}, 'limit': limit,
+           'sortPercOwned': {'sortPriority': 1, 'sortAsc': False}}
+    if free_agents:
+        flt['filterStatus'] = {'value': ['FREEAGENT', 'WAIVERS']}
+    if ids:
+        flt['filterIds'] = {'value': sorted(ids)}
+    hdr = json.dumps({'players': flt}, sort_keys=True)
+    data = _get(f"{API.format(season=season)}/segments/0/leagues/{league_id}",
+                [('view', 'kona_player_info'), ('scoringPeriodId', weeks[0])],
+                f'players_{season}_{league_id}_{hdr}', _TTL['league'], cookies, {'X-Fantasy-Filter': hdr})
+    return (data or {}).get('players', [])
 
 
 def _team_name(team):
@@ -300,19 +319,119 @@ def build_decisions(players, slot_counts):
             'starters_now': starters_now, 'starters_best': starters_best}
 
 
-def _opponent(raw, team_id, week):
-    """The team id facing `team_id` in the matchup period containing `week`."""
+def _weekly(player, season, weeks, schedule):
+    """{week: ESPN projection} for a player JSON, 0 on a bye week."""
+    games = schedule.get(player.get('proTeamId'), {}).get('games', {})
+    return {w: (0.0 if w not in games else (_week_points(player, season, w, 1) or 0.0)) for w in weeks}
+
+
+def best_lineup(cands, slot_counts):
+    """(total, chosen) for the best lineup from cands = [(player, pts)], each
+    player dict carrying 'eligible'. Fills single-position slots first, then
+    combo slots (RB/WR, WR/TE, FLEX, OP) from what's left: exact when combo
+    slots are supersets of the single ones, as in standard ESPN leagues.
+    Fast enough to call thousands of times when scoring pickups."""
+    order = [s for s in (0, 2, 4, 6, 16, 17, 3, 5, 23, 7) if slot_counts.get(s)]
+    pool = sorted(cands, key=lambda c: -c[1])
+    used, chosen, total = set(), [], 0.0
+    for s in order:
+        for _ in range(slot_counts[s]):
+            pick = next((c for c in pool if id(c[0]) not in used and s in c[0]['eligible']), None)
+            if pick is None:
+                break
+            used.add(id(pick[0]))
+            chosen.append(pick)
+            total += pick[1]
+    return total, chosen
+
+
+def _fa_view(e, season, week, weeks, schedule, now_ms):
+    p = e.get('player') or {}
+    pro = schedule.get(p.get('proTeamId'), {})
+    game = pro.get('games', {}).get(week)
+    injury = (p.get('injuryStatus') or 'ACTIVE').upper()
+    weekly = _weekly(p, season, weeks, schedule)
+    out = injury in OUT_STATUSES or game is None
+    if out:
+        weekly[week] = 0.0
+    kickoff = game.get('kickoff_ms') if game else None
+    if kickoff and kickoff <= now_ms:
+        weekly[week] = 0.0          # this week's game already started: no help now
+    own = p.get('ownership') or {}
+    wpd = e.get('waiverProcessDate')
+    return {
+        'id': p.get('id'), 'name': p.get('fullName', '?'), 'position': POSITIONS.get(p.get('defaultPositionId')),
+        'team': pro.get('abbrev'), 'pro_team_id': p.get('proTeamId'),
+        'eligible': [s for s in p.get('eligibleSlots', []) if s not in BENCH_SLOTS],
+        'injury': injury, 'injury_label': INJURY_LABELS.get(injury), 'bye': game is None, 'out': out,
+        'opp': schedule.get(game.get('opp'), {}).get('abbrev') if game else None, 'opp_id': game.get('opp') if game else None,
+        'home': game.get('home') if game else None, 'kickoff_ms': kickoff,
+        'weekly': weekly, 'proj': round(weekly[week], 1), 'eff_proj': weekly[week],
+        'status': (e.get('status') or 'FREEAGENT').upper(),
+        'waiver_ms': wpd if (e.get('status') or '').upper() == 'WAIVERS' else None,
+        'owned': own.get('percentOwned'), 'owned_change': own.get('percentChange'),
+    }
+
+
+def score_pickups(players, free_agents, slot_counts, weeks, matchup_weeks, limit=4):
+    """A sequence of add/drop moves, best first: each step tries every free
+    agent against every droppable player, keeps the swap that adds the most
+    projected points to your best lineup over this matchup's weeks (ties
+    broken by the rest of the season), applies it, and repeats. So every
+    move has its own drop, and each gain is on top of the moves before it.
+    Only real gains are returned."""
+    def total(roster, wks):
+        return sum(best_lineup([(p, p['weekly'][w]) for p in roster], slot_counts)[0] for w in wks)
+
+    roster = list(players)
+    pool = sorted([f for f in free_agents if sum(f['weekly'].values()) > 0],
+                  key=lambda f: -sum(f['weekly'][w] for w in matchup_weeks))[:40]
+    moves = []
+    while len(moves) < limit and pool:
+        base_m, base_r = total(roster, matchup_weeks), total(roster, weeks)
+        droppable = [p for p in roster if p.get('slot') != 21 and not p.get('locked')]
+        best = None
+        for f in pool:
+            for d in droppable:
+                trial = [p for p in roster if p is not d] + [f]
+                gm, gr = total(trial, matchup_weeks) - base_m, total(trial, weeks) - base_r
+                if best is None or (gm, gr) > (best[2], best[3]):
+                    best = (f, d, gm, gr)
+        if not best or (best[2] < 0.5 and best[3] < 1.0):
+            break
+        f, d, gm, gr = best
+        moves.append({'player': f, 'drop': d, 'gain_matchup': round(gm, 1), 'gain_ros': round(gr, 1)})
+        roster = [p for p in roster if p is not d] + [f]
+        pool.remove(f)
+    return moves
+
+
+def best_available(free_agents, matchup_weeks, per_pos=3):
+    by = {}
+    for f in free_agents:
+        f['matchup_proj'] = round(sum(f['weekly'][w] for w in matchup_weeks), 1)
+    for f in sorted(free_agents, key=lambda f: -f['matchup_proj']):
+        lst = by.setdefault(f['position'], [])
+        if len(lst) < per_pos and not f['out']:
+            lst.append(f)
+    return [(pos, by[pos]) for pos in ('QB', 'RB', 'WR', 'TE', 'D/ST', 'K') if by.get(pos)]
+
+
+def _matchup(raw, team_id, week):
+    """(opponent team id, matchup weeks, {team_id: {week: points}}) for the
+    matchup period containing `week`; playoff periods can span two weeks."""
     periods = ((raw.get('settings') or {}).get('scheduleSettings') or {}).get('matchupPeriods') or {}
-    mp = next((int(k) for k, wks in periods.items() if week in wks), week)
+    mp, weeks = next(((int(k), sorted(w)) for k, w in periods.items() if week in w), (week, [week]))
     for m in raw.get('schedule') or []:
         if m.get('matchupPeriodId') != mp:
             continue
-        home, away = (m.get('home') or {}).get('teamId'), (m.get('away') or {}).get('teamId')
-        if home == team_id:
-            return away
-        if away == team_id:
-            return home
-    return None
+        home, away = m.get('home') or {}, m.get('away') or {}
+        if team_id in (home.get('teamId'), away.get('teamId')):
+            pts = {side.get('teamId'): {int(k): v for k, v in (side.get('pointsByScoringPeriod') or {}).items()}
+                   for side in (home, away)}
+            opp = away.get('teamId') if home.get('teamId') == team_id else home.get('teamId')
+            return opp, weeks, pts
+    return None, weeks, {}
 
 
 def load_league(league_id, season, week, cfg, schedule, now_ms=None):
@@ -327,24 +446,81 @@ def load_league(league_id, season, week, cfg, schedule, now_ms=None):
     if not mine:
         raise LeagueError("Couldn't find your team in this league. ESPN_SWID (or ESPN_SWID_2, ...) must be "
                           "the SWID cookie of an account that owns a team in it.")
-    return [_team_view(raw, settings, slot_counts, teams, t, league_id, season, week, schedule, now_ms)
-            for t in mine]
+    final = ((raw.get('status') or {}).get('finalScoringPeriod')) or 17
+    weeks = list(range(week, max(week, final) + 1))
+    # Future-week projections for my teams and this week's opponents, plus the
+    # free-agent pool, each in one request for the whole league.
+    ids = set()
+    for t in mine:
+        opp_id = _matchup(raw, t['id'], week)[0]
+        for team in [t] + [x for x in teams if x['id'] == opp_id]:
+            ids |= {(e.get('playerPoolEntry') or {}).get('player', {}).get('id') for e in (team.get('roster') or {}).get('entries', [])}
+    cookies = cfg['cookies_for'].get(league_id)
+    try:
+        future = {e['player']['id']: e['player'] for e in fetch_players(league_id, season, weeks, cookies, ids=ids - {None})}
+        fas = [_fa_view(e, season, week, weeks, schedule, now_ms)
+               for e in fetch_players(league_id, season, weeks, cookies, free_agents=True)]
+    except LeagueError:
+        future, fas = {}, []
+    fas = [f for f in fas if f['eligible'] and f['position']]
+    return [_team_view(raw, settings, slot_counts, teams, t, league_id, season, week, schedule, now_ms,
+                       weeks, future, fas) for t in mine]
 
 
-def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week, schedule, now_ms):
+def _attach_weekly(players, season, week, weeks, schedule, future):
+    """Every player's {week: projection}: this week from the roster read
+    (injury and bye already applied), later weeks from the future read."""
+    for p in players:
+        f = future.get(p['id'])
+        p['weekly'] = _weekly(f, season, weeks, schedule) if f else {w: 0.0 for w in weeks}
+        if p['injury'] in ('INJURY_RESERVE', 'SUSPENSION'):
+            p['weekly'] = {w: 0.0 for w in weeks}
+        p['weekly'][week] = p['eff_proj']
+
+
+def _matchup_total(players, current_lineup, week, matchup_weeks, slot_counts, played):
+    """(projected points, sd) for the rest of this matchup: weeks already
+    played count their real points; this week uses `current_lineup` if given
+    (else the best lineup); later weeks assume the best lineup."""
+    pts, var = 0.0, 0.0
+    for w in matchup_weeks:
+        if w < week:
+            pts += played.get(w, 0.0)
+            continue
+        if w == week and current_lineup is not None:
+            chosen = [(p, p['eff_proj']) for p in current_lineup]
+        else:
+            chosen = best_lineup([(p, p['weekly'][w]) for p in players], slot_counts)[1]
+        for p, v in chosen:
+            pts += v
+            var += sd({'position': p['position'], 'eff_proj': v, 'out': v == 0}) ** 2
+    return pts, math.sqrt(var)
+
+
+def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week, schedule, now_ms,
+               weeks=None, future=None, fas=None):
+    weeks, future, fas = weeks or [week], future or {}, fas or []
     players = parse_roster(mine, season, week, schedule, now_ms)
     decisions = build_decisions(players, slot_counts)
+    _attach_weekly(players, season, week, weeks, schedule, future)
 
     opp = None
-    opp_id = _opponent(raw, mine['id'], week)
+    opp_id, matchup_weeks, played = _matchup(raw, mine['id'], week)
+    matchup_weeks = [w for w in matchup_weeks if w in weeks or w < week] or [week]
     opp_team = next((t for t in teams if t['id'] == opp_id), None)
     if opp_team:
         opp_players = parse_roster(opp_team, season, week, schedule, now_ms)
+        _attach_weekly(opp_players, season, week, weeks, schedule, future)
         opp_starters = [p for p in opp_players if p['slot'] not in BENCH_SLOTS]
-        opp = {'name': _team_name(opp_team),
-               'proj': round(sum(p['eff_proj'] for p in opp_starters), 1),
-               'win_now': win_prob(decisions['starters_now'], opp_starters),
-               'win_best': win_prob(decisions['starters_best'], opp_starters)}
+        o_pts, o_sd = _matchup_total(opp_players, opp_starters, week, matchup_weeks, slot_counts, played.get(opp_id, {}))
+        now_pts, now_sd = _matchup_total(players, decisions['starters_now'], week, matchup_weeks, slot_counts, played.get(mine['id'], {}))
+        best_pts, best_sd = _matchup_total(players, None, week, matchup_weeks, slot_counts, played.get(mine['id'], {}))
+        cdf = lambda d, s: 0.5 * (1 + math.erf(d / (s or 1.0) / math.sqrt(2)))
+        opp = {'name': _team_name(opp_team), 'proj': round(o_pts, 1), 'my_proj': round(best_pts, 1),
+               'weeks': matchup_weeks,
+               'win_now': cdf(now_pts - o_pts, math.hypot(now_sd, o_sd)),
+               'win_best': cdf(best_pts - o_pts, math.hypot(best_sd, o_sd))}
+    remaining_matchup = [w for w in matchup_weeks if w >= week]
     rec = ((mine.get('record') or {}).get('overall') or {})
     return {
         'id': league_id, 'key': f"{league_id}-{mine['id']}", 'name': settings.get('name') or f'League {league_id}',
@@ -352,6 +528,9 @@ def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week,
         'record': f"{rec.get('wins', 0)}-{rec.get('losses', 0)}" + (f"-{rec['ties']}" if rec.get('ties') else ''),
         'espn_url': LEAGUE_URL.format(league=league_id, team=mine['id']),
         'players': players, 'opponent': opp, **decisions,
+        'weeks': weeks, 'matchup_weeks': remaining_matchup,
+        'pickups': score_pickups(players, fas, slot_counts, weeks, remaining_matchup),
+        'available': best_available(fas, remaining_matchup),
     }
 
 

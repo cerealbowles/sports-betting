@@ -68,9 +68,9 @@ ESPN_SWID_2={&lt;that login's SWID&gt;}</pre>
         {% if lg.opponent %}
         <div class="gd-poss" aria-label="Win chance">
             <div class="gd-poss-row">
-                <div><div class="lbl">Chance you beat {{ lg.opponent.name }}</div>
+                <div><div class="lbl">Chance you beat {{ lg.opponent.name }}{% if lg.opponent.weeks | length > 1 %} · weeks {{ lg.opponent.weeks | join('–') }}{% endif %}</div>
                     <div class="big">{{ pct(lg.opponent.win_now) }}{% if lg.opponent.win_best - lg.opponent.win_now >= 0.005 %}<small>→</small><span class="best">{{ pct(lg.opponent.win_best) }}</span>{% endif %}</div></div>
-                <div class="them"><div class="lbl">Projected</div><div class="big sm">{{ lg.proj_best }}<small>vs</small>{{ lg.opponent.proj }}</div></div>
+                <div class="them"><div class="lbl">Projected</div><div class="big sm">{{ lg.opponent.my_proj }}<small>vs</small>{{ lg.opponent.proj }}</div></div>
             </div>
             <div class="gd-bar"><i class="best gd-sweep" style="width:{{ pct(lg.opponent.win_best) }}"></i><i class="now" style="width:{{ pct(lg.opponent.win_now) }}"></i><span class="mid"></span></div>
             <div class="gd-bar-key"><span>White: your lineup now</span><span>Orange: best lineup</span></div>
@@ -99,6 +99,44 @@ ESPN_SWID_2={&lt;that login's SWID&gt;}</pre>
         <p class="gd-why"><span class="gd-flag {{ s.tone }}"><b>{{ s.flag }}</b></span>{{ s.why }}</p>
     </article>
     {% endfor %}
+    {% endif %}
+
+    {% set mw = lg.matchup_weeks %}
+    <div class="gd-sec"><h2>Pickups</h2><span>In order: each adds points on top of the one before</span></div>
+    {% if lg.pickups %}
+    <div class="gd-box">
+    {% for k in lg.pickups %}{% set f, d = k.player, k.drop %}
+        <div class="gd-row gd-pick">
+            <span class="slot">{{ f.position }}</span>
+            <div class="who">
+                <div class="nm">{{ loop.index }}. Add {{ f.name }} {{ tags(f) }}</div>
+                <div class="meta">{{ meta(f) }}</div>
+                <div class="meta">{% if f.status == 'WAIVERS' %}<span class="gd-tag gold">Waivers</span>{% if f.waiver_at %} clears {{ f.waiver_at.strftime('%a %-I:%M %p') }}{% endif %}{% else %}<span class="gd-tag">Free agent</span>{% endif %}{% if f.owned is not none %} · {{ f.owned | round(1) }}% rostered{% if f.owned_change %} ({{ '%+.1f' | format(f.owned_change) }} this week){% endif %}{% endif %}</div>
+                <div class="drop">Drop {{ d.name }} <span>({{ d.position }}, {{ '%.1f' | format(d.weekly.values() | sum) }} pts left)</span></div>
+                {% if f.news %}<a class="news" href="{{ f.news.url }}" target="_blank" rel="noopener">{{ f.news.headline }}</a>{% endif %}
+            </div>
+            <span class="pts">+{{ k.gain_matchup }}<small>{% if mw | length > 1 %}wks {{ mw | join('–') }}{% else %}this week{% endif %}</small></span>
+            <div class="conf"><span>+{{ k.gain_ros }} over the rest of the season (weeks {{ lg.weeks[0] }}–{{ lg.weeks[-1] }})</span></div>
+        </div>
+    {% endfor %}
+    </div>
+    {% else %}
+    <p class="gd-none">No free agent beats what you have{% if mw | length > 1 %} for weeks {{ mw | join('–') }}{% endif %}. Your roster is already the best this pool allows.</p>
+    {% endif %}
+
+    {% if lg.available %}
+    <details class="gd-bench gd-avail">
+        <summary>Best available by position</summary>
+        <div class="gd-box">
+        {% for pos, fs in lg.available %}{% for f in fs %}
+            <div class="gd-row">
+                <span class="slot">{{ pos if loop.first else '' }}</span>
+                <div class="who"><div class="nm">{{ f.name }} {{ tags(f) }}{% if f.status == 'WAIVERS' %}<span class="gd-tag gold">W</span>{% endif %}</div><div class="meta">{{ meta(f) }}{% if f.owned is not none %} · {{ f.owned | round | int }}% rostered{% endif %}</div></div>
+                <span class="pts">{{ '%.1f' | format(f.matchup_proj) }}<small>{% if mw | length > 1 %}wks {{ mw | join('–') }}{% else %}this week{% endif %}</small></span>
+            </div>
+        {% endfor %}{% endfor %}
+        </div>
+    </details>
     {% endif %}
 
     <div class="gd-sec"><h2>Best lineup</h2><span>Projected points</span></div>

@@ -8586,6 +8586,15 @@ def nfl_start_sit():
       error = str(e)
 
   players = [p for lg in leagues if not lg.get('error') for p in lg['players']]
+  # Free agents shown as pickups or best-available get the same context.
+  seen = {id(p) for p in players}
+  for lg in leagues:
+    for f in [x['player'] for x in lg.get('pickups', [])] + [f for _, fs in lg.get('available', []) for f in fs]:
+      if id(f) not in seen:
+        seen.add(id(f))
+        players.append(f)
+      f['waiver_at'] = (datetime.fromtimestamp(f['waiver_ms'] / 1000, timezone.utc).astimezone(_ET)
+                        if f.get('waiver_ms') else None)
   profile = _nfl_league_defense_profile(season) if players else {}
   since = (datetime.now(timezone.utc) - timedelta(days=4)).strftime('%Y-%m-%d')
   news = {}

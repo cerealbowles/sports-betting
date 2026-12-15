@@ -3879,6 +3879,12 @@ html.dm-loader-open, html.dm-loader-open body { overflow: hidden; }
 .gd-row .mini.flip i { background: var(--gold); }
 .gd-row.empty .nm { color: var(--loss); }
 .gd-bench { margin-top: 14px; }
+.gd-pick .nm { color: var(--text); }
+.gd-pick .drop { font-size: 0.78rem; color: var(--loss); font-weight: 700; margin-top: 2px; }
+.gd-pick .drop span { color: var(--text-muted); font-weight: 400; }
+.gd-pick .pts { color: var(--win); }
+.gd-none { color: var(--text-muted); margin: 0 0 6px; }
+.gd-avail summary { margin-top: 4px; }
 .gd-bench summary { cursor: pointer; font-weight: 700; color: var(--text-muted); padding: 6px 0; }
 .gd-bench summary span { font-weight: 400; }
 .gd-bench .gd-box { margin-top: 8px; }
