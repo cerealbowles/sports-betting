@@ -4806,6 +4806,7 @@ def _assemble_hub(results, today, ts):
 
 
 @app.route('/')
+@app.route('/bets', endpoint='bets_page')
 def index():
   """Today — a cross-sport hub. Pulls each sport's own recommendation list
   (MLB's omen-score _mlb_candidates/_mlb_best_bets, everyone else's shared
@@ -4852,11 +4853,15 @@ def index():
   for g in games:
     sport_counts[g['sport']] = sport_counts.get(g['sport'], 0) + 1
 
-  return render_template('today.html', today_display=today_display,
+  return render_template(_HUB_TEMPLATE.get(request.endpoint, 'today.html'), today_display=today_display,
                          sport_summaries=sport_summaries, top_picks=unified_picks,
                          all_games_today=games, live_games_today=live_games_today,
-                         featured=featured, sport_counts=sport_counts,
-                         whispers=_build_whispers(games, unified_picks, limit=6))
+                         featured=featured, sport_counts=sport_counts)
+
+
+# Today shows your teams and scores; Bets shows the same day's picks, lines
+# and model edges. Same cached hub data, two templates.
+_HUB_TEMPLATE = {'index': 'today.html', 'bets_page': 'bets.html'}
 
 
 def _ensure_hub_cache():
@@ -5312,9 +5317,8 @@ def whispers_page():
 
 
 
-@app.route('/bets')
 @app.route('/history')
-def bets_page():
+def history_page():
   """Manual bet tracking was removed in favor of the paper ledger (every
   model pick logged and graded automatically); old links land there."""
   return redirect(url_for('model_performance', sport=request.args.get('sport', 'MLB').upper()) + '#paper-h')

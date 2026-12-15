@@ -1,0 +1,275 @@
+{% extends "base.html" %}
+{% block title %}Bets — The Bear Den{% endblock %}
+
+{% block content %}
+{% set _games_tonight = sport_summaries | map(attribute='games_today') | sum %}
+{% set _to_go = all_games_today | rejectattr('status', 'in', ['Live', 'Final']) | list | length %}
+{% set _strong_count = top_picks | selectattr('k_label', 'in', ['A', 'Strong']) | list | length %}
+{% set _avg_edge = ((top_picks | sum(attribute='edge')) / (top_picks | length)) if top_picks else 0 %}
+
+{% macro ml(v) %}{% if v is not none %}{{ '+' if v > 0 }}{{ v }}{% endif %}{% endmacro %}
+{% macro status_cell(g) -%}
+  {%- if g.status == 'Live' %}<span class="hub-status live"><span class="live-dot"></span>{{ g.live_clock or 'Live' }}</span>
+  {%- elif g.status == 'Final' %}<span class="hub-status final">Final</span>
+  {%- elif g.game_time_utc %}<span class="hub-status later game-time" data-utc="{{ g.game_time_utc }}">—</span>
+  {%- else %}<span class="hub-status later">TBD</span>{% endif -%}
+{%- endmacro %}
+{# Board "line" column: the favorite's spread when there is one, else the
+   moneyline favorite — the design's sportsbook column, from the DraftKings odds the schedule builders already attach. #}
+{% macro board_line(g) -%}
+  {%- if g.home_spread is not none -%}
+    {%- if g.home_spread <= 0 %}{{ g.home_abbr }} {{ g.home_spread }}{% else %}{{ g.away_abbr }} -{{ g.home_spread }}{% endif -%}
+  {%- elif g.ml_home is not none and g.ml_away is not none -%}
+    {%- if g.ml_home <= g.ml_away %}{{ g.home_abbr }} {{ ml(g.ml_home) }}{% else %}{{ g.away_abbr }} {{ ml(g.ml_away) }}{% endif -%}
+  {%- else %}—{% endif -%}
+{%- endmacro %}
+
+<div class="schedule-body">
+
+<div class="hub-greeting hub-greeting-stacked">
+    <div>
+        <span class="hub-kicker">{{ today_display }} · {{ top_picks | length }} pick{{ 's' if top_picks | length != 1 }}{% if live_games_today %} · <span style="color:var(--orange);">{{ live_games_today | length }} live</span>{% endif %}{% if _to_go %} · {{ _to_go }} to go{% endif %}</span>
+        <h1 class="hub-title">Bets</h1>
+    </div>
+    {% if sport_counts %}
+    <div class="sport-chip-bar" id="hub-sport-filter" role="group" aria-label="Filter by sport" style="margin-bottom:0;">
+        <button type="button" class="sport-chip sport-chip-active" data-filter-sport="ALL" onclick="hubFilterBySport('ALL', this)" aria-pressed="true">All</button>
+        {% for s in sport_summaries %}
+        <button type="button" class="sport-chip" data-filter-sport="{{ s.sport }}" onclick="hubFilterBySport('{{ s.sport }}', this)" aria-pressed="false">{{ s.sport }}{% if sport_counts.get(s.sport) %} <span class="sport-chip-count">{{ sport_counts[s.sport] }}</span>{% endif %}</button>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+
+
+<div class="hub-cols">
+<div class="hub-main">
+
+{% if featured and featured.edge_pick %}
+{% set f = featured %}
+{% set _away_lead = f.away_score is not none and f.home_score is not none and f.away_score > f.home_score %}
+{% set _home_lead = f.away_score is not none and f.home_score is not none and f.home_score > f.away_score %}
+<article class="card hub-featured" aria-label="Featured game: {{ f.away_name }} at {{ f.home_name }}">
+    <svg class="hub-moon" aria-hidden="true" viewBox="0 0 100 100"><path d="M62 8a42 42 0 1 0 30 58A34 34 0 0 1 62 8z" fill="currentColor"></path></svg>
+    <div class="hub-featured-head">
+        <span>{{ f.sport }}{% if f.venue %} · {{ f.venue }}{% endif %}</span>
+        <span class="hub-status live"><span class="live-dot"></span>{{ f.live_clock or 'Live' }}</span>
+    </div>
+    <div class="hub-featured-score">
+        <div class="hub-featured-side">
+            <span class="hub-featured-name">{{ f.away_name }}</span>
+            <div class="hub-featured-line">
+                <span class="hub-featured-abbr{{ ' lead' if _away_lead }}">{{ f.away_abbr }}</span>
+                <span class="hub-featured-runs{{ ' trail' if _home_lead }}">{{ f.away_score if f.away_score is not none else '–' }}</span>
+            </div>
+        </div>
+        <div class="hub-featured-mid">
+            {% if f.bases %}
+            <div class="hub-diamond" role="img" aria-label="Runners on base">
+                <span class="hub-diamond-base b2{{ ' on' if f.bases.second }}"></span>
+                <span class="hub-diamond-base b3{{ ' on' if f.bases.third }}"></span>
+                <span class="hub-diamond-base b1{{ ' on' if f.bases.first }}"></span>
+            </div>
+            <div class="hub-count mono">{% if f.bases.balls is not none %}<span>B {{ f.bases.balls }}</span><span>S {{ f.bases.strikes }}</span>{% endif %}<span>O {{ f.bases.outs }}</span></div>
+            {% endif %}
+        </div>
+        <div class="hub-featured-side right">
+            <span class="hub-featured-name">{{ f.home_name }}</span>
+            <div class="hub-featured-line">
+                <span class="hub-featured-runs{{ ' trail' if _away_lead }}">{{ f.home_score if f.home_score is not none else '–' }}</span>
+                <span class="hub-featured-abbr{{ ' lead' if _home_lead }}">{{ f.home_abbr }}</span>
+            </div>
+        </div>
+    </div>
+
+    {% set _hp = f.live_home_prob if f.live_home_prob is defined else f.home_prob %}
+    {% if _hp is not none %}
+    {% set _ap = ((1 - _hp) * 100) | round | int %}
+    <div class="hub-wp">
+        <div class="hub-wp-labels"><span>{{ f.away_abbr }} {{ _ap }}%</span>{% if f.live_home_prob is defined %}<span class="hub-wp-title" title="Live win probability from the league/ESPN feed — display only">Win probability · live</span>{% else %}<span class="hub-wp-title" title="The model's pregame number — no live feed for this game">Model win prob · pregame</span>{% endif %}<span>{{ 100 - _ap }}% {{ f.home_abbr }}</span></div>
+        <div class="hub-wp-bar"><span style="width:{{ _ap }}%;"></span></div>
+    </div>
+    {% endif %}
+
+    {% if f.linescore %}
+    <div class="hub-linescore-wrap">
+    <table class="hub-linescore">
+        <thead><tr><th scope="col">Team</th>{% for p in f.linescore.periods %}<th scope="col">{{ p.label }}</th>{% endfor %}{% if f.linescore.rhe %}<th scope="col" class="tot">R</th><th scope="col">H</th><th scope="col">E</th>{% else %}<th scope="col" class="tot">T</th>{% endif %}</tr></thead>
+        <tbody>
+        {% for side in ('away', 'home') %}
+        <tr><th scope="row">{{ f[side ~ '_abbr'] }}</th>{% for p in f.linescore.periods %}<td>{{ p[side] if p[side] is not none else '' }}</td>{% endfor %}
+        {% if f.linescore.rhe %}<td class="tot">{{ f.linescore.rhe[side].r }}</td><td>{{ f.linescore.rhe[side].h }}</td><td>{{ f.linescore.rhe[side].e }}</td>
+        {% else %}<td class="tot">{{ f[side ~ '_score'] }}</td>{% endif %}</tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% endif %}
+
+    <div class="hub-featured-foot">
+        {% if f.edge_pick %}{% set p = f.edge_pick %}
+        <span class="hub-bet-state model"><span class="dot"></span>Model pick</span>
+        <span><span class="muted">Pick</span> <strong>{{ p.pick_label }}</strong></span>
+        <span><span class="muted">DraftKings</span> <span class="mono">{{ ml(p.amer_odds) }}</span></span>
+        <span><span class="muted">Edge</span> <span class="mono" style="color:var(--win);">+{{ p.edge }}%</span></span>
+        <span><span class="muted">EV</span> <span class="mono" style="color:var(--win);">{{ '+' if p.ev_pct > 0 }}{{ p.ev_pct }}%</span></span>
+        {% if p.omen_score is not none %}<span><span class="muted">Score</span> <span class="mono">{{ p.omen_score | round | int }}</span></span>{% endif %}
+        {% endif %}
+        {% if f.href %}<a href="{{ f.href }}" class="hub-featured-link">Game center →</a>{% endif %}
+    </div>
+</article>
+
+{% elif top_picks %}
+{% set _lock = top_picks[0] %}
+<div class="card hub-featured" style="display:flex; flex-direction:column; gap:16px; padding:24px 28px;">
+    {% if _lock.logo_url %}
+    <img src="{{ _lock.logo_url }}" alt="" loading="lazy" onerror="this.style.display='none'" style="position:absolute; z-index:0; top:50%; right:-30px; transform:translateY(-50%); height:230px; width:230px; object-fit:contain; opacity:0.14; filter:grayscale(15%); pointer-events:none; user-select:none;">
+    {% endif %}
+    <div style="position:relative; z-index:1; display:flex; align-items:center; gap:10px;">
+        <span style="font-family:var(--font-cond); font-size:0.78rem; font-weight:700; color:var(--orange);">Best Bet Tonight</span>
+        <span class="kelly-verdict {{ _lock.k_cls }}">{{ _lock.k_label }}</span>
+    </div>
+    <div style="position:relative; z-index:1; display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px 24px;">
+        <span style="font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size:3.2rem; line-height:0.9; color:var(--orange);">{{ _lock.pick_label }}</span>
+        <span style="font-size:0.95rem; color:var(--silver);">{{ _lock.sport }} {{ _lock.market }} · {{ _lock.matchup }}{% if _lock.game_time_utc %} · <span class="game-time" data-utc="{{ _lock.game_time_utc }}">—</span>{% endif %}</span>
+    </div>
+    <div style="position:relative; z-index:1; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; max-width:420px;">
+        <div class="hub-mini-stat"><span class="stat-label">Odds</span><span class="mono">{{ ml(_lock.amer_odds) }}</span></div>
+        <div class="hub-mini-stat"><span class="stat-label">Edge</span><span class="mono" style="color:var(--win);">{{ '+' if _lock.edge > 0 }}{{ _lock.edge }}%</span></div>
+        <div class="hub-mini-stat"><span class="stat-label">EV</span><span class="mono" style="color:var(--win);">{{ '+' if _lock.ev_pct > 0 }}{{ _lock.ev_pct }}%</span></div>
+    </div>
+    <div style="position:relative; z-index:1;">
+        <a href="{{ _lock.href }}" class="btn-place-bet" style="display:inline-block; width:auto; text-decoration:none; padding:10px 20px;">View full breakdown →</a>
+    </div>
+</div>
+{% endif %}
+
+<section class="card hub-board" aria-labelledby="board-h">
+    <div class="hub-board-head">
+        <h2 id="board-h">Lines and model edges</h2>
+        <span class="small">Lines: DraftKings · Model edge in green</span>
+    </div>
+    {% if all_games_today %}
+    <div class="hub-board-cols" aria-hidden="true">
+        <span>Status</span><span>Matchup</span><span class="r">Score</span><span class="r">DraftKings</span><span class="r">Model</span>
+    </div>
+    <ul class="hub-board-list">
+    {% for g in all_games_today %}
+    <li data-sport="{{ g.sport }}">
+        <a class="hub-board-row" href="{{ g.href or '#' }}">
+            <span class="hub-board-status"><span class="hub-board-league">{{ g.sport }}</span>{{ status_cell(g) }}</span>
+            <span class="hub-board-matchup">
+                <span class="wide" title="{{ g.away_name }} @ {{ g.home_name }}">{% if g.away_logo %}<img src="{{ g.away_logo }}" alt="" loading="lazy" onerror="this.style.display='none'">{% endif %}{{ g.away_abbr }} <span class="at">@</span> {% if g.home_logo %}<img src="{{ g.home_logo }}" alt="" loading="lazy" onerror="this.style.display='none'">{% endif %}{{ g.home_abbr }}</span>
+                {% for side in ('away', 'home') %}
+                <span class="narrow"><span class="t">{% if g[side ~ '_logo'] %}<img src="{{ g[side ~ '_logo'] }}" alt="" loading="lazy" onerror="this.style.display='none'">{% endif %}{{ g[side ~ '_abbr'] }}</span><span class="mono">{{ g[side ~ '_score'] if g.status in ('Live', 'Final') and g[side ~ '_score'] is not none }}</span></span>
+                {% endfor %}
+            </span>
+            <span class="hub-board-score mono r">{% if g.status in ('Live', 'Final') and g.away_score is not none %}{{ g.away_score }}–{{ g.home_score }}{% else %}—{% endif %}</span>
+            <span class="hub-board-line mono r">{{ board_line(g) }}{% if g.line_is_close %}<span class="hub-board-close" title="Closing DraftKings line — the last pregame price before tip-off">close</span>{% endif %}</span>
+            <span class="hub-board-edge mono r{{ ' pos' if g.edge_pick }}">{% if g.edge_pick %}+{{ g.edge_pick.edge }}%{% else %}—{% endif %}</span>
+        </a>
+    </li>
+    {% endfor %}
+    </ul>
+    {% else %}
+    <p class="hub-sport-empty" style="padding:0 20px 18px;">Dead quiet. No games on any board tonight.</p>
+    {% endif %}
+</section>
+
+{% include "_today_best_bets.html" %}
+
+</div>
+
+<aside class="hub-rail">
+    <section class="card hub-rail-card hub-model" aria-labelledby="num-h">
+        <h2 id="num-h">The model tonight</h2>
+        <div class="hub-model-grid">
+            <div><span class="stat-label">Picks</span><span class="mono">{{ top_picks | length }}</span></div>
+            <div><span class="stat-label">Strong</span><span class="mono">{{ _strong_count }}</span></div>
+            <div><span class="stat-label">Avg edge</span><span class="mono" style="color:var(--win);">{{ '+' if _avg_edge > 0 }}{{ '%.1f' % _avg_edge }}%</span></div>
+            <div><span class="stat-label">Games</span><span class="mono">{{ _games_tonight }}</span></div>
+        </div>
+    </section>
+</aside>
+</div>
+
+</div>
+
+<script>
+function hubFormatGameTimes() {
+    document.querySelectorAll('.game-time[data-utc]').forEach(function(el) {
+        var utc = el.getAttribute('data-utc');
+        if (!utc) return;
+        try {
+            var d = new Date(utc);
+            if (isNaN(d)) return;
+            el.textContent = d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
+        } catch(e) {}
+    });
+}
+hubFormatGameTimes();
+
+// Auto-update for leaving the page open on a phone/iPad: every 30s re-fetch
+// this page and swap .schedule-body in place — scores, live/final status,
+// featured game, board and whispers all move together, with
+// no per-section patching to keep in sync with the markup above. Paused while
+// the tab is hidden (the browser throttles it anyway); on return it refreshes
+// at once, then again shortly after, since the first hit may only kick off
+// the server's background hub rebuild (stale-while-revalidate, see index()).
+(function () {
+    var POLL_MS = 30000;
+    var timer = null, inFlight = false, refreshes = 0;
+
+    function activeSport() {
+        var btn = document.querySelector('#hub-sport-filter .sport-chip-active');
+        return btn ? btn.getAttribute('data-filter-sport') : 'ALL';
+    }
+
+    function refresh() {
+        if (inFlight || document.hidden) return;
+        inFlight = true;
+        fetch(window.location.pathname, {cache: 'no-store', credentials: 'same-origin'})
+            .then(function (r) { return r.ok ? r.text() : null; })
+            .then(function (html) {
+                if (!html) return;
+                var fresh = new DOMParser().parseFromString(html, 'text/html').querySelector('.schedule-body');
+                var cur = document.querySelector('.schedule-body');
+                if (!fresh || !cur) return;
+                var sport = activeSport();
+                var strip = cur.querySelector('.live-strip');
+                var stripScroll = strip ? strip.scrollLeft : 0;
+                cur.innerHTML = fresh.innerHTML;
+                hubFormatGameTimes();
+                var btn = document.querySelector('#hub-sport-filter .sport-chip[data-filter-sport="' + sport + '"]');
+                if (btn && sport !== 'ALL') hubFilterBySport(sport, btn);
+                var newStrip = cur.querySelector('.live-strip');
+                if (newStrip) newStrip.scrollLeft = stripScroll;
+            })
+            .catch(function () {})
+            .then(function () { inFlight = false; });
+    }
+
+    function start() { if (!timer) timer = setInterval(refresh, POLL_MS); }
+    function stop() { clearInterval(timer); timer = null; }
+
+    document.addEventListener('visibilitychange', function () {
+        if (document.hidden) { stop(); return; }
+        refresh();
+        setTimeout(refresh, 8000);
+        start();
+    });
+    start();
+}());
+
+function hubFilterBySport(sport, btn) {
+    document.querySelectorAll('#hub-sport-filter .sport-chip').forEach(function (c) {
+        c.classList.remove('sport-chip-active'); c.setAttribute('aria-pressed', 'false');
+    });
+    btn.classList.add('sport-chip-active'); btn.setAttribute('aria-pressed', 'true');
+    document.querySelectorAll('.live-strip-card[data-sport], .hub-board-list li[data-sport]').forEach(function (el) {
+        el.style.display = (sport === 'ALL' || el.getAttribute('data-sport') === sport) ? '' : 'none';
+    });
+}
+</script>
+{% endblock %}

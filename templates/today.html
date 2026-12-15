@@ -4,24 +4,12 @@
 {% block content %}
 {% set _games_tonight = sport_summaries | map(attribute='games_today') | sum %}
 {% set _to_go = all_games_today | rejectattr('status', 'in', ['Live', 'Final']) | list | length %}
-{% set _strong_count = top_picks | selectattr('k_label', 'in', ['A', 'Strong']) | list | length %}
-{% set _avg_edge = ((top_picks | sum(attribute='edge')) / (top_picks | length)) if top_picks else 0 %}
 
-{% macro ml(v) %}{% if v is not none %}{{ '+' if v > 0 }}{{ v }}{% endif %}{% endmacro %}
 {% macro status_cell(g) -%}
   {%- if g.status == 'Live' %}<span class="hub-status live"><span class="live-dot"></span>{{ g.live_clock or 'Live' }}</span>
   {%- elif g.status == 'Final' %}<span class="hub-status final">Final</span>
   {%- elif g.game_time_utc %}<span class="hub-status later game-time" data-utc="{{ g.game_time_utc }}">—</span>
   {%- else %}<span class="hub-status later">TBD</span>{% endif -%}
-{%- endmacro %}
-{# Board "line" column: the favorite's spread when there is one, else the
-   moneyline favorite — the design's sportsbook column, from the DraftKings odds the schedule builders already attach. #}
-{% macro board_line(g) -%}
-  {%- if g.home_spread is not none -%}
-    {%- if g.home_spread <= 0 %}{{ g.home_abbr }} {{ g.home_spread }}{% else %}{{ g.away_abbr }} -{{ g.home_spread }}{% endif -%}
-  {%- elif g.ml_home is not none and g.ml_away is not none -%}
-    {%- if g.ml_home <= g.ml_away %}{{ g.home_abbr }} {{ ml(g.ml_home) }}{% else %}{{ g.away_abbr }} {{ ml(g.ml_away) }}{% endif -%}
-  {%- else %}—{% endif -%}
 {%- endmacro %}
 
 <div class="schedule-body">
@@ -113,7 +101,7 @@
         <span class="live-strip-lead-count">{% if live_games_today %}<span style="color:var(--orange);">{{ live_games_today | length }} live</span> · {% endif %}{{ _games_tonight }} today</span>
     </div>
 {% for g in all_games_today %}
-<a class="live-strip-card{% if g.edge_pick %} has-edge{% endif %}" href="{{ g.href or '#' }}" data-sport="{{ g.sport }}">
+<a class="live-strip-card" href="{{ g.href or '#' }}" data-sport="{{ g.sport }}">
     <div class="live-strip-head">
         <span class="live-strip-league">{{ g.sport }}</span>
         {{ status_cell(g) }}
@@ -135,15 +123,12 @@
         <span class="live-strip-base b1{{ ' on' if g.bases.first }}"></span>
     </div>
     {% endif %}
-    {% if g.edge_pick %}
-    <span class="live-strip-model">◆ Model: {{ g.edge_pick.pick_label }}</span>
-    {% endif %}
 </a>
 {% endfor %}
 </section>
 {% endif %}
 
-<div class="hub-cols">
+<div class="hub-cols hub-cols-single">
 <div class="hub-main">
 
 {% if featured %}
@@ -183,7 +168,7 @@
         </div>
     </div>
 
-    {% set _hp = f.live_home_prob if f.live_home_prob is defined else f.home_prob %}
+    {% set _hp = f.live_home_prob if f.live_home_prob is defined else none %}
     {% if _hp is not none %}
     {% set _ap = ((1 - _hp) * 100) | round | int %}
     <div class="hub-wp">
@@ -208,51 +193,19 @@
     {% endif %}
 
     <div class="hub-featured-foot">
-        {% if f.edge_pick %}{% set p = f.edge_pick %}
-        <span class="hub-bet-state model"><span class="dot"></span>Model pick</span>
-        <span><span class="muted">Pick</span> <strong>{{ p.pick_label }}</strong></span>
-        <span><span class="muted">DraftKings</span> <span class="mono">{{ ml(p.amer_odds) }}</span></span>
-        <span><span class="muted">Edge</span> <span class="mono" style="color:var(--win);">+{{ p.edge }}%</span></span>
-        <span><span class="muted">EV</span> <span class="mono" style="color:var(--win);">{{ '+' if p.ev_pct > 0 }}{{ p.ev_pct }}%</span></span>
-        {% if p.omen_score is not none %}<span><span class="muted">Score</span> <span class="mono">{{ p.omen_score | round | int }}</span></span>{% endif %}
-        {% endif %}
         {% if f.href %}<a href="{{ f.href }}" class="hub-featured-link">Game center →</a>{% endif %}
     </div>
 </article>
-
-{% elif top_picks %}
-{% set _lock = top_picks[0] %}
-<div class="card hub-featured" style="display:flex; flex-direction:column; gap:16px; padding:24px 28px;">
-    {% if _lock.logo_url %}
-    <img src="{{ _lock.logo_url }}" alt="" loading="lazy" onerror="this.style.display='none'" style="position:absolute; z-index:0; top:50%; right:-30px; transform:translateY(-50%); height:230px; width:230px; object-fit:contain; opacity:0.14; filter:grayscale(15%); pointer-events:none; user-select:none;">
-    {% endif %}
-    <div style="position:relative; z-index:1; display:flex; align-items:center; gap:10px;">
-        <span style="font-family:var(--font-cond); font-size:0.78rem; font-weight:700; color:var(--orange);">Best Bet Tonight</span>
-        <span class="kelly-verdict {{ _lock.k_cls }}">{{ _lock.k_label }}</span>
-    </div>
-    <div style="position:relative; z-index:1; display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px 24px;">
-        <span style="font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size:3.2rem; line-height:0.9; color:var(--orange);">{{ _lock.pick_label }}</span>
-        <span style="font-size:0.95rem; color:var(--silver);">{{ _lock.sport }} {{ _lock.market }} · {{ _lock.matchup }}{% if _lock.game_time_utc %} · <span class="game-time" data-utc="{{ _lock.game_time_utc }}">—</span>{% endif %}</span>
-    </div>
-    <div style="position:relative; z-index:1; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; max-width:420px;">
-        <div class="hub-mini-stat"><span class="stat-label">Odds</span><span class="mono">{{ ml(_lock.amer_odds) }}</span></div>
-        <div class="hub-mini-stat"><span class="stat-label">Edge</span><span class="mono" style="color:var(--win);">{{ '+' if _lock.edge > 0 }}{{ _lock.edge }}%</span></div>
-        <div class="hub-mini-stat"><span class="stat-label">EV</span><span class="mono" style="color:var(--win);">{{ '+' if _lock.ev_pct > 0 }}{{ _lock.ev_pct }}%</span></div>
-    </div>
-    <div style="position:relative; z-index:1;">
-        <a href="{{ _lock.href }}" class="btn-place-bet" style="display:inline-block; width:auto; text-decoration:none; padding:10px 20px;">View full breakdown →</a>
-    </div>
-</div>
 {% endif %}
 
-<section class="card hub-board" aria-labelledby="board-h">
+<section class="card hub-board hub-board-scores" aria-labelledby="board-h">
     <div class="hub-board-head">
         <h2 id="board-h">All games</h2>
-        <span class="small">Lines: DraftKings · Model edge in green</span>
+        <a class="small" href="{{ url_for('bets_page') }}">Lines and picks are on Bets →</a>
     </div>
     {% if all_games_today %}
     <div class="hub-board-cols" aria-hidden="true">
-        <span>Status</span><span>Matchup</span><span class="r">Score</span><span class="r">DraftKings</span><span class="r">Model</span>
+        <span>Status</span><span>Matchup</span><span class="r">Score</span>
     </div>
     <ul class="hub-board-list">
     {% for g in all_games_today %}
@@ -266,8 +219,6 @@
                 {% endfor %}
             </span>
             <span class="hub-board-score mono r">{% if g.status in ('Live', 'Final') and g.away_score is not none %}{{ g.away_score }}–{{ g.home_score }}{% else %}—{% endif %}</span>
-            <span class="hub-board-line mono r">{{ board_line(g) }}{% if g.line_is_close %}<span class="hub-board-close" title="Closing DraftKings line — the last pregame price before tip-off">close</span>{% endif %}</span>
-            <span class="hub-board-edge mono r{{ ' pos' if g.edge_pick }}">{% if g.edge_pick %}+{{ g.edge_pick.edge }}%{% else %}—{% endif %}</span>
         </a>
     </li>
     {% endfor %}
@@ -277,43 +228,9 @@
     {% endif %}
 </section>
 
-{% include "_today_best_bets.html" %}
 
 </div>
 
-<aside class="hub-rail">
-    <section class="card hub-rail-card" aria-labelledby="wire-h">
-        <div class="hub-rail-head">
-            <h2 id="wire-h">The Ticker</h2>
-            <a href="{{ url_for('whispers_page') }}">All updates</a>
-        </div>
-        {% if whispers %}
-        <ol class="hub-wire">
-        {% for w in whispers %}
-            <li>
-                <span class="hub-wire-time mono">{{ w.time }}</span>
-                <span class="hub-wire-body">
-                    <span class="whisper-type whisper-type-{{ w.color }}">{{ w.type }}</span>
-                    <span>{% if w.game %}{{ w.game }}: {% endif %}{{ w.text }}</span>
-                </span>
-            </li>
-        {% endfor %}
-        </ol>
-        {% else %}
-        <p class="hub-sport-empty" style="padding:0 20px 16px;">Dead quiet so far.</p>
-        {% endif %}
-    </section>
-
-    <section class="card hub-rail-card hub-model" aria-labelledby="num-h">
-        <h2 id="num-h">The model tonight</h2>
-        <div class="hub-model-grid">
-            <div><span class="stat-label">Picks</span><span class="mono">{{ top_picks | length }}</span></div>
-            <div><span class="stat-label">Strong</span><span class="mono">{{ _strong_count }}</span></div>
-            <div><span class="stat-label">Avg edge</span><span class="mono" style="color:var(--win);">{{ '+' if _avg_edge > 0 }}{{ '%.1f' % _avg_edge }}%</span></div>
-            <div><span class="stat-label">Games</span><span class="mono">{{ _games_tonight }}</span></div>
-        </div>
-    </section>
-</aside>
 </div>
 
 </div>
