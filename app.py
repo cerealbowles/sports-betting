@@ -16,6 +16,7 @@ from sqlalchemy.engine import Engine
 from datetime import datetime, timezone, timedelta
 from collections import defaultdict, Counter
 import csv
+import gzip
 import io
 import json
 import os
@@ -186,6 +187,29 @@ def _inject_asset_version():
     """Cache-bust styles.css and loader.js so browsers (and the service
     worker's cache-first /static/ handling) pick up changes without a hard refresh."""
     return {'styles_version': _STYLES_MTIME, 'loader_version': _LOADER_MTIME}
+
+
+_GZIP_TYPES = ('text/html', 'text/css', 'application/json', 'application/javascript', 'text/javascript')
+
+
+@app.after_request
+def _gzip_response(resp):
+    """Gzip text responses. The fantasy/recap/defense pages are ~1MB of HTML
+    each and gunicorn serves them uncompressed; gzip takes them to ~100KB.
+    Streams (the SSE refresh endpoints) and file passthroughs are left alone."""
+    if (resp.direct_passthrough or resp.is_streamed or resp.status_code < 200
+        or resp.status_code >= 300 or 'Content-Encoding' in resp.headers
+        or resp.mimetype not in _GZIP_TYPES
+        or 'gzip' not in request.headers.get('Accept-Encoding', '').lower()):
+      return resp
+    data = resp.get_data()
+    if len(data) < 1024:
+      return resp
+    resp.set_data(gzip.compress(data, compresslevel=5))
+    resp.headers['Content-Encoding'] = 'gzip'
+    resp.headers['Content-Length'] = resp.content_length
+    resp.vary.add('Accept-Encoding')
+    return resp
 
 # Models
 class Setting(db.Model):
@@ -1226,6 +1250,14 @@ def ensure_column_exists():
     _add('game_predictions', 'rec_ev_pct',    'FLOAT DEFAULT NULL')
     _add('game_predictions', 'rec_pick_rank', 'TEXT DEFAULT NULL')
     _add('game_predictions', 'rec_pips',      'INTEGER DEFAULT NULL')
+
+    # "Last N games for this team" lookups (nfl_stats_db._recent_team_game_rows)
+    # sort a team's whole history without these: ~550ms -> ~6ms per 32-team page.
+    with db.engine.begin() as conn:
+      conn.execute(text('CREATE INDEX IF NOT EXISTS ix_pgs_team_sport_date '
+                        'ON player_game_stats (team_id, sport, game_date)'))
+      conn.execute(text('CREATE INDEX IF NOT EXISTS ix_pgs_opp_sport_date '
+                        'ON player_game_stats (opponent_id, sport, game_date)'))
 
     # Paper picks were removed; drop any leftover rows so they don't resurface
     # as $0 real bets. The is_paper column itself is left in place (SQLite,

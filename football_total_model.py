@@ -24,6 +24,8 @@ residual std.
 Refit periodically — these are one-time fits from the 2025 season.
 """
 import time
+from concurrent.futures import ThreadPoolExecutor
+
 import requests
 
 SPORT_SLUGS = {
@@ -94,6 +96,21 @@ def _fetch_pace(sport, team_id, allow_fetch=True):
 
     _cache[key] = (result, now)
     return result
+
+
+def prefetch_pace(sport, events, allow_fetch=True):
+    """Warms _fetch_pace's cache for both teams of every ESPN event in
+    parallel. Each team is its own ESPN request, and predict_total() made
+    them one after another from _build_game: ~7s of a cold NFL week page."""
+    team_ids = {str((c.get('team') or {}).get('id'))
+                for e in events
+                for comp in e.get('competitions', [])[:1]
+                for c in comp.get('competitors', [])
+                if (c.get('team') or {}).get('id')}
+    if not team_ids or not allow_fetch:
+        return
+    with ThreadPoolExecutor(max_workers=min(len(team_ids), 8)) as pool:
+        list(pool.map(lambda t: _fetch_pace(sport, t), team_ids))
 
 
 def predict_total(sport, home_id, home_ppg, home_ppg_allowed, away_id, away_ppg, away_ppg_allowed,

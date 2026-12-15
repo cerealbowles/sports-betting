@@ -1020,6 +1020,7 @@ def build_schedule_context():
     nfl_odds_map = odds_api.get_odds_map('nfl', events=today_events)
 
     _prefetch_game_summaries(today_events)
+    football_total_model.prefetch_pace('NFL', today_events, allow_fetch=not _CACHE_ONLY)
     games = [_build_game(event, team_stats, game_log, nfl_odds_map, prior_stats) for event in today_events]
 
     date_display = _fmt(datetime.now(_ET), '%a, %b %-d')
@@ -1124,6 +1125,7 @@ def build_week_schedule_context(week=None):
     nfl_odds_map = odds_api.get_odds_map('nfl', events=events)
 
     _prefetch_game_summaries(events)
+    football_total_model.prefetch_pace('NFL', events, allow_fetch=not _CACHE_ONLY)
     by_date = defaultdict(list)
     for event in events:
         by_date[_event_date_et(event.get('date', ''))].append(

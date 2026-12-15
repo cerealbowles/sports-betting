@@ -480,11 +480,13 @@ def _gather_build_inputs(season, events):
     season's game logs, every event's summary, and cfb_rating's fit plus
     venue geocodes — run concurrently instead of back to back. Each piece
     warms its own cache, so _build_game's per-game calls are all hits."""
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=5) as pool:
         log_f   = pool.submit(_get_season_game_log, season)
         prior_f = pool.submit(_get_prior_season_team_stats, season - 1)
         pool.submit(_prefetch_game_summaries, events)
         pool.submit(cfb_rating.prefetch, events, allow_fetch=not _CACHE_ONLY)
+        pool.submit(football_total_model.prefetch_pace, 'CFB', events,
+                    allow_fetch=not _CACHE_ONLY)
         game_log    = log_f.result()
         prior_stats = prior_f.result()
     team_stats   = _compute_team_season_stats(game_log)

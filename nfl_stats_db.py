@@ -23,6 +23,7 @@ import json
 import os
 import re
 import threading
+import time
 from collections import defaultdict
 
 GAME_TYPE_BY_ESPN_SEASON_TYPE = {1: 'preseason', 2: 'regular', 3: 'postseason'}
@@ -887,6 +888,34 @@ def get_nfl_league_defense_profile_db(season, recent_window=5):
     return profile
 
 
+def _recent_team_game_rows(column, team_id, before_date, limit):
+    """PlayerGameStat rows for only the `limit` most recent NFL games where
+    `column` (team_id or opponent_id) == team_id, newest game first. Picks
+    the game ids first so callers that keep the last few games don't load
+    and JSON-parse every stored row for the team (~1.5k rows across
+    seasons, ~90ms per team, 32 teams per page)."""
+    from app import app as flask_app, db, PlayerGameStat
+
+    with flask_app.app_context():
+        col = getattr(PlayerGameStat, column)
+        gq = (db.session.query(PlayerGameStat.game_id, PlayerGameStat.game_date)
+              .filter(PlayerGameStat.sport == 'NFL', col == team_id))
+        if before_date:
+            gq = gq.filter(PlayerGameStat.game_date < before_date)
+        games = (gq.distinct()
+                 .order_by(PlayerGameStat.game_date.desc(), PlayerGameStat.game_id.desc())
+                 .limit(limit).all())
+        if not games:
+            return []
+        rank = {gid: i for i, (gid, _) in enumerate(games)}
+        rows = (PlayerGameStat.query
+                .filter(PlayerGameStat.sport == 'NFL', col == team_id,
+                        PlayerGameStat.game_id.in_(rank))
+                .all())
+    rows.sort(key=lambda r: (rank[r.game_id], r.id))
+    return rows
+
+
 def get_team_game_aggregates_db(team_id, before_date=None, limit=5):
     """Returns (offense_list, defense_list) — up to `limit` of this team's
     most recent games, newest first, each already collapsed to one team-
@@ -900,14 +929,8 @@ def get_team_game_aggregates_db(team_id, before_date=None, limit=5):
     re-assembles the team's own side of that game from them. ([], []) if
     nothing stored for this team yet."""
     import nfl_player_model as pm
-    from app import app as flask_app, PlayerGameStat
 
-    with flask_app.app_context():
-        q = PlayerGameStat.query.filter_by(sport='NFL', team_id=team_id)
-        if before_date:
-            q = q.filter(PlayerGameStat.game_date < before_date)
-        q = q.order_by(PlayerGameStat.game_date.desc())
-        rows = q.all()
+    rows = _recent_team_game_rows('team_id', team_id, before_date, limit)
 
     by_game = {}
     game_order = []
@@ -941,14 +964,8 @@ def get_opponent_offense_allowed_db(team_id, before_date=None, limit=20):
     since this feeds season-long rate stats, not a short recent-form window.
     ([]) if nothing stored yet."""
     import nfl_player_model as pm
-    from app import app as flask_app, PlayerGameStat
 
-    with flask_app.app_context():
-        q = PlayerGameStat.query.filter_by(sport='NFL', opponent_id=team_id)
-        if before_date:
-            q = q.filter(PlayerGameStat.game_date < before_date)
-        q = q.order_by(PlayerGameStat.game_date.desc())
-        rows = q.all()
+    rows = _recent_team_game_rows('opponent_id', team_id, before_date, limit)
 
     by_game = {}
     game_order = []
@@ -976,14 +993,7 @@ def get_team_games_with_players_db(team_id, before_date=None, limit=5):
     specific player's own contribution to that game can still be isolated
     and subtracted back out (see nfl_player_model.identify_key_players()/
     compute_offense_grade_excluding()). ([]) if nothing stored yet."""
-    from app import app as flask_app, PlayerGameStat
-
-    with flask_app.app_context():
-        q = PlayerGameStat.query.filter_by(sport='NFL', team_id=team_id)
-        if before_date:
-            q = q.filter(PlayerGameStat.game_date < before_date)
-        q = q.order_by(PlayerGameStat.game_date.desc())
-        rows = q.all()
+    rows = _recent_team_game_rows('team_id', team_id, before_date, limit)
 
     by_game = {}
     game_order = []
@@ -1002,7 +1012,49 @@ def get_team_games_with_players_db(team_id, before_date=None, limit=5):
     return [by_game[gid] for gid in game_order[:limit]]
 
 
+_POOL_CACHE = {}
+_POOL_CACHE_LOCK = threading.Lock()
+_POOL_CACHE_TTL = 600   # caps staleness from in-place stat corrections
+_POOL_CACHE_MAX = 8
+
+
+def _fantasy_pool_data_version():
+    """Changes whenever an NFL box score, team result or injury row is added
+    or an injury row is updated: the things get_fantasy_pool_data_db reads."""
+    from app import app as flask_app, db
+    from sqlalchemy import text
+    with flask_app.app_context():
+        return tuple(db.session.execute(text(
+            "SELECT (SELECT MAX(id) FROM player_game_stats),"
+            " (SELECT MAX(id) FROM team_game_stats),"
+            " (SELECT MAX(id) FROM injury_status),"
+            " (SELECT MAX(updated_at) FROM injury_status)")).one())
+
+
 def get_fantasy_pool_data_db(team_ids, player_ids, as_of_date, before_date=None):
+    """Cached front for _load_fantasy_pool_data_db(). Every fantasy page
+    (lineup, players, player detail, matchup board) rebuilds the same pool,
+    and decoding ~8k box-score rows took ~0.9s each time. The result is
+    read-only to its one caller (nfl_fantasy.build_player_pool)."""
+    key = (frozenset(team_ids), frozenset(player_ids), as_of_date, before_date)
+    try:
+        version = _fantasy_pool_data_version()
+    except Exception:
+        version = None
+    now = time.time()
+    with _POOL_CACHE_LOCK:
+        hit = _POOL_CACHE.get(key)
+    if hit and version is not None and hit[0] == version and now - hit[1] < _POOL_CACHE_TTL:
+        return hit[2]
+    result = _load_fantasy_pool_data_db(team_ids, player_ids, as_of_date, before_date)
+    with _POOL_CACHE_LOCK:
+        if len(_POOL_CACHE) >= _POOL_CACHE_MAX:
+            _POOL_CACHE.pop(min(_POOL_CACHE, key=lambda k: _POOL_CACHE[k][1]))
+        _POOL_CACHE[key] = (version, now, result)
+    return result
+
+
+def _load_fantasy_pool_data_db(team_ids, player_ids, as_of_date, before_date=None):
     """Batched read for nfl_fantasy.build_player_pool(): everything it
     needs for a whole week's worth of teams/players in exactly THREE
     queries (one InjuryStatus, one TeamGameStat, one PlayerGameStat) inside
