@@ -22,7 +22,7 @@ import requests
 # Order here is the order Settings shows them in.
 CHANNELS = {
     'default':  {'label': 'Default',           'hint': 'Catch-all. Anything without its own channel lands here.'},
-    'model':    {'label': 'Model',             'hint': "Tonight's card, Omen Score moves, picks added or dropped."},
+    'model':    {'label': 'Model',             'hint': "Tonight's card, Pick Score moves, picks added or dropped."},
     'scores':   {'label': 'Scores',            'hint': 'Final scores across the board.'},
     'injuries': {'label': 'Injuries & lineups', 'hint': "Starters ruled out on tonight's slate."},
 }
@@ -31,7 +31,7 @@ CHANNELS = {
 # toggles and routing exist now; their triggers land with the Phase 6 build.
 ALERTS = {
     'daily_card':     {'label': "The model posts tonight's card",     'channel': 'model',    'default': True,  'live': True},
-    'score_moves':    {'label': 'Omen Score moves ±10 / crosses 60',  'channel': 'model',    'default': True,  'live': True},
+    'score_moves':    {'label': 'Pick Score moves ±10 / crosses 60',  'channel': 'model',    'default': True,  'live': True},
     'picks_changed':  {'label': 'A pick is added to or drops off the list', 'channel': 'model', 'default': True, 'live': True},
     'any_final':      {'label': 'Any final score',                     'channel': 'scores',   'default': False, 'live': False},
     'fantasy_lineup': {'label': 'A starter in your ESPN fantasy lineup is out or on bye', 'channel': 'injuries', 'default': True, 'live': True},

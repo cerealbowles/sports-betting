@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Model — {{ sport }} — Dead Money{% endblock %}
+{% block title %}Model — {{ sport }} — The Bear Den{% endblock %}
 
 {% block head %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -32,17 +32,16 @@
 .calib-table th {
     text-align: left; padding: 7px 10px;
     color: var(--text-muted); font-size: 0.68rem; font-weight: 700;
-    text-transform: uppercase; letter-spacing: 0.6px;
     border-bottom: 1px solid var(--border); background: var(--bg-card-2);
     white-space: nowrap;
 }
-.calib-table td { padding: 7px 10px; border-bottom: 1px solid rgba(255,255,255,0.05); color: var(--text); vertical-align: middle; white-space: nowrap; }
+.calib-table td { padding: 7px 10px; border-bottom: 1px solid rgba(11,22,42,0.05); color: var(--text); vertical-align: middle; white-space: nowrap; }
 .calib-table tr:last-child td { border-bottom: none; }
 .calib-table tr.empty-bucket td { color: var(--text-muted); }
-.calib-bar-wrap { width: 160px; height: 8px; background: rgba(255,255,255,0.06); border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
+.calib-bar-wrap { width: 160px; height: 8px; background: rgba(11,22,42,0.06); border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
 .calib-bar { height: 100%; border-radius: 4px; }
-.calib-bar-pred { background: rgba(96,165,250,0.4); }
-.calib-bar-act  { background: rgba(168,240,122,0.6); }
+.calib-bar-pred { background: rgba(45,108,223,0.4); }
+.calib-bar-act  { background: rgba(30,138,85,0.6); }
 @media (max-width: 500px) {
     .calib-bar-wrap { display: none; }
     .calib-table td, .calib-table th { padding: 6px 8px; font-size: 0.78rem; }
@@ -51,10 +50,10 @@
 .factor-bar-row { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; padding: 5px 0; border-bottom: 1px solid var(--border); }
 .factor-bar-row:last-child { border-bottom: none; }
 .factor-label { width: 160px; flex-shrink: 0; color: var(--text-muted); font-size: 0.75rem; }
-.factor-bar-outer { flex: 1; height: 10px; background: rgba(255,255,255,0.06); border-radius: 5px; overflow: hidden; }
+.factor-bar-outer { flex: 1; height: 10px; background: rgba(11,22,42,0.06); border-radius: 5px; overflow: hidden; }
 .factor-bar-inner { height: 100%; border-radius: 5px; min-width: 2px; }
-.fcorr-pos { background: rgba(168,240,122,0.55); }
-.fcorr-neg { background: rgba(255,178,122,0.55); }
+.fcorr-pos { background: rgba(30,138,85,0.55); }
+.fcorr-neg { background: rgba(200,56,3,0.55); }
 .factor-corr { width: 48px; text-align: right; font-weight: 700; font-size: 0.75rem; flex-shrink: 0; }
 .fcorr-pos-text { color: var(--win); }
 .fcorr-neg-text { color: var(--loss); }
@@ -69,7 +68,7 @@
 .omen-badge {
     display: inline-block; font-size: 0.67rem; font-weight: 700;
     padding: 1px 5px; border-radius: 3px; margin-left: 4px;
-    background: rgba(255,255,255,0.06); color: var(--text);
+    background: rgba(11,22,42,0.06); color: var(--text);
 }
 .pred-score { font-size: 0.72rem; color: var(--text-muted); white-space: nowrap; }
 .result-correct { color: var(--win); font-weight: 700; font-size: 0.78rem; white-space: nowrap; }
@@ -92,7 +91,7 @@
 .pred-factor-row {
     display: flex; align-items: center; gap: 6px;
     font-size: 0.75rem; padding: 3px 0;
-    border-bottom: 1px solid rgba(255,255,255,0.04);
+    border-bottom: 1px solid rgba(11,22,42,0.04);
 }
 .pred-factor-row:last-child { border-bottom: none; }
 .pf-ico { width: 14px; flex-shrink: 0; text-align: center; font-size: 0.7rem; }
@@ -107,7 +106,7 @@
 .section-note { font-size: 0.72rem; color: var(--text-muted); margin-top: 6px; }
 .score-badge {
     font-size: 0.68rem; font-weight: 700; padding: 1px 6px; border-radius: 3px;
-    background: rgba(255,255,255,0.05); color: var(--silver); margin-left: 4px;
+    background: rgba(11,22,42,0.05); color: var(--silver); margin-left: 4px;
 }
 
 .calib-err-pos { color: var(--loss); font-weight: 600; }
@@ -116,7 +115,7 @@
 
 /* ── Grade badge column ── */
 .grade-col-th { width: 36px; padding: 0 !important; border-bottom: 1px solid var(--border); background: var(--bg-card-2); }
-.grade-badge-cell { padding: 6px 8px 6px 4px !important; border-bottom: 1px solid rgba(255,255,255,0.05); }
+.grade-badge-cell { padding: 6px 8px 6px 4px !important; border-bottom: 1px solid rgba(11,22,42,0.05); }
 .grade-perf-table tr:last-child .grade-badge-cell { border-bottom: none; }
 .grade-badge {
     display: inline-block;
@@ -124,19 +123,19 @@
     width: 26px; text-align: center;
     padding: 2px 0; border-radius: 4px;
 }
-.grade-A { background: rgba(168,240,122,0.12); color: var(--win); }
-.grade-B { background: rgba(255,196,107,0.12); color: var(--warn-text); }
+.grade-A { background: rgba(30,138,85,0.12); color: var(--win); }
+.grade-B { background: rgba(242,183,5,0.12); color: var(--warn-text); }
 .grade-C { background: rgba(154,147,173,0.12); color: var(--text-muted); }
-.grade-- { background: rgba(255,255,255,0.05); color: var(--text-muted); }
+.grade-- { background: rgba(11,22,42,0.05); color: var(--text-muted); }
 
 .lift-badge {
     display: inline-block;
     font-size: 0.72rem; font-weight: 700;
     padding: 1px 5px; border-radius: 3px;
 }
-.lift-pos  { background: rgba(168,240,122,0.10);  color: var(--win); }
-.lift-neg  { background: rgba(255,178,122,0.10);  color: var(--loss); }
-.lift-zero { background: rgba(255,255,255,0.05);      color: var(--text-muted); }
+.lift-pos  { background: rgba(30,138,85,0.10);  color: var(--win); }
+.lift-neg  { background: rgba(200,56,3,0.10);  color: var(--loss); }
+.lift-zero { background: rgba(11,22,42,0.05);      color: var(--text-muted); }
 
 /* ── Zone dividers ── */
 .zone-divider {
@@ -145,8 +144,7 @@
 }
 .zone-divider:first-of-type { margin-top: 4px; }
 .zone-divider h3 {
-    font-size: 0.72rem; font-weight: 800; text-transform: uppercase;
-    letter-spacing: 0.8px; color: var(--text-muted); white-space: nowrap; margin: 0;
+    font-size: 0.72rem; font-weight: 800; color: var(--text-muted); white-space: nowrap; margin: 0;
 }
 .zone-divider .zone-sub { font-size: 0.72rem; color: var(--text-muted); }
 .zone-divider .zone-line { flex: 1; height: 1px; background: var(--border); }
@@ -154,7 +152,7 @@
 .zone-chip {
     display: inline-flex; align-items: baseline; gap: 3px;
     font-size: 0.7rem; color: var(--text-muted);
-    background: rgba(255,255,255,0.04); border: 1px solid var(--border);
+    background: rgba(11,22,42,0.04); border: 1px solid var(--border);
     border-radius: 999px; padding: 2px 8px;
 }
 .zone-chip strong { font-weight: 700; }
@@ -205,7 +203,7 @@
 <div class="hub-greeting">
     <div>
         <span class="hub-kicker">{{ sport }} · predictions vs outcomes{% if is_ml %} · {{ '{:,}'.format(resolved) }} resolved · {{ total - resolved }} pending{% elif st %} · {{ st.n }} picks graded{% endif %}</span>
-        <h1 class="hub-title">The Autopsy</h1>
+        <h1 class="hub-title">The Film Room</h1>
     </div>
     <div class="mp-controls">
         <label class="gy-field mp-sport">Sport
@@ -376,7 +374,7 @@
         <h3 class="mp-h3">Shadow bankroll · {{ 'recommended picks' if P.pool == 'rec' and has_rec else 'every game' }}</h3>
         <p class="small">Starts at {{ sh.start | int }}. Full Kelly (capped at {{ (sh.kelly_cap * 100) | round | int }}% of bankroll a bet, your Settings cap), half Kelly, and flat {{ (sh.start * sh.flat_pct) | round(1) }}u stakes, replayed in start-time order on the {{ 'T−60' if P.snap == 't60' else 'first-rec' }} price. Kelly skips picks where the posted price leaves no edge.</p>
         <div class="mp-paper-final">
-            {% for key, name, color in [('full', 'Full Kelly', '#E8650A'), ('half', 'Half Kelly', '#8F7BFF'), ('flat', 'Flat', '#1FA37E')] %}
+            {% for key, name, color in [('full', 'Full Kelly', '#E8650A'), ('half', 'Half Kelly', '#6F5BE2'), ('flat', 'Flat', '#1FA37E')] %}
             <div><span class="sw" style="background:{{ color }};"></span><span class="gy-kpi-label">{{ name }}</span><span class="mono">{{ sh.final[key] }}</span><span class="small muted">max drawdown {{ sh.max_drawdown[key] }}%</span></div>
             {% endfor %}
         </div>
@@ -495,7 +493,7 @@
 
     {% if has_signal %}
     <div role="tabpanel" id="panel-signal" aria-labelledby="tab-signal" class="mp-panel" hidden>
-        <h3 class="mp-h3">How the {{ 'Omen Score' if is_ml else 'Spread Omen Score' }} reads the market</h3>
+        <h3 class="mp-h3">How the {{ 'Pick Score' if is_ml else 'Spread Pick Score' }} reads the market</h3>
         <p class="small">Odds, line movement, edge and situational splits. Thin samples are noisy, not a verdict.</p>
         {% if fav_dog_stats %}
         <div class="mp-signal-tiles">
@@ -507,7 +505,7 @@
         {% if spread_omen_bucket_stats and not is_ml %}
         <div class="gy-table-wrap" style="margin-bottom:14px;">
             <table class="gy-table mp-table">
-                <thead><tr><th scope="col">Spread Omen</th><th scope="col" class="r">Picks</th><th scope="col" class="r">Win rate</th><th scope="col" class="r">ROI</th></tr></thead>
+                <thead><tr><th scope="col">Spread Pick Score</th><th scope="col" class="r">Picks</th><th scope="col" class="r">Win rate</th><th scope="col" class="r">ROI</th></tr></thead>
                 <tbody>{% for s in spread_omen_bucket_stats %}<tr><th scope="row" class="mono">{{ s.label }}</th><td class="r mono muted">{{ s.count }}</td><td class="r mono">{{ s.win_rate }}%</td><td class="r mono" style="color:{{ 'var(--text-muted)' if s.avg_roi is none else ('var(--win)' if s.avg_roi > 0 else 'var(--loss)') }};">{% if s.avg_roi is not none %}{{ '+' if s.avg_roi > 0 }}{{ s.avg_roi }}%{% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
             </table>
         </div>
@@ -603,10 +601,10 @@ window.mpDrawTrend = function () {
 
   Chart.defaults.color       = '#A89EA9';
   Chart.defaults.borderColor = 'rgba(154,147,173,0.12)';
-  Chart.defaults.font.family = "'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif";
+  Chart.defaults.font.family = "'Archivo', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif";
   Chart.defaults.font.size   = 11;
 
-  var orange = '#FF7A1A', blue = '#C9B8FF';
+  var orange = '#c83803', blue = '#7B5BE2';
   var labels = weeks.map(function (w) { return w.label; });
   var wr     = weeks.map(function (w) { return w.win_rate; });
   var brier  = weeks.map(function (w) { return w.brier; });
@@ -629,8 +627,8 @@ window.mpDrawTrend = function () {
       plugins: {
         legend: { position: 'top', labels: { padding: 10, boxWidth: 12 } },
         tooltip: {
-          backgroundColor: '#17121A', borderColor: 'rgba(255,255,255,0.12)', borderWidth: 1,
-          titleColor: '#F4EEE8', bodyColor: '#A89EA9', padding: 10, cornerRadius: 6,
+          backgroundColor: '#F2F3F6', borderColor: 'rgba(255,255,255,0.12)', borderWidth: 1,
+          titleColor: '#8F6944', bodyColor: '#A89EA9', padding: 10, cornerRadius: 6,
           callbacks: {
             afterBody: function (items) {
               var n = counts[items[0].dataIndex];
@@ -656,7 +654,7 @@ window.mpDrawTrend = function () {
   var el = document.getElementById('shadowData'), ctx = document.getElementById('chartShadow');
   if (!el || !ctx || !window.Chart) return;
   var pts = JSON.parse(el.textContent);
-  var series = [['full', 'Full Kelly', '#E8650A'], ['half', 'Half Kelly', '#8F7BFF'], ['flat', 'Flat', '#1FA37E']];
+  var series = [['full', 'Full Kelly', '#E8650A'], ['half', 'Half Kelly', '#6F5BE2'], ['flat', 'Flat', '#1FA37E']];
   new Chart(ctx, {
     type: 'line',
     data: {
@@ -664,19 +662,19 @@ window.mpDrawTrend = function () {
       datasets: series.map(function (s) {
         return { label: s[1], data: pts.map(function (p) { return p[s[0]]; }), borderColor: s[2],
                  backgroundColor: s[2], borderWidth: 2, pointRadius: 0, pointHoverRadius: 4,
-                 pointHoverBorderColor: '#17121A', pointHoverBorderWidth: 2, tension: 0 };
+                 pointHoverBorderColor: '#F2F3F6', pointHoverBorderWidth: 2, tension: 0 };
       })
     },
     options: {
       responsive: true, maintainAspectRatio: false,
       interaction: { mode: 'index', intersect: false },
       color: '#A89EA9',
-      font: { family: "'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif", size: 11 },
+      font: { family: "'Archivo', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif", size: 11 },
       plugins: {
         legend: { position: 'top', labels: { color: '#A89EA9', padding: 10, boxWidth: 12 } },
         tooltip: {
-          backgroundColor: '#17121A', borderColor: 'rgba(255,255,255,0.12)', borderWidth: 1,
-          titleColor: '#F4EEE8', bodyColor: '#A89EA9', padding: 10, cornerRadius: 6,
+          backgroundColor: '#F2F3F6', borderColor: 'rgba(255,255,255,0.12)', borderWidth: 1,
+          titleColor: '#8F6944', bodyColor: '#A89EA9', padding: 10, cornerRadius: 6,
           callbacks: {
             title: function (items) { var p = pts[items[0].dataIndex]; return p.pick ? (p.label + ' · ' + p.pick) : 'Start'; },
             label: function (item) { return item.dataset.label + ': ' + item.parsed.y.toFixed(1); }

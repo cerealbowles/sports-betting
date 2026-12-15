@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dead Money — Game-day redesign</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,100..900;1,62..125,100..900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --chalk:  #F4F5F1;   /* field-day white */
+  --card:   #FFFFFF;
+  --navy:   #0E1B33;   /* ink */
+  --navy-2: #46526B;   /* secondary text */
+  --line:   #D9DDE3;
+  --red:    #E03A2B;   /* your move */
+  --turf:   #1E8A55;   /* good */
+  --stat:   #2D6CDF;   /* the model */
+  --gold:   #F2B705;   /* coin flip */
+  --cond:   'Archivo', 'Arial Narrow', sans-serif;
+  --t-1: 0.8rem; --t0: 1rem; --t1: 1.25rem; --t2: 1.563rem; --t3: 1.953rem; --t4: 2.441rem; --t5: 3.052rem; --t6: 3.815rem;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--chalk); color: var(--navy); font: 400 var(--t0)/1.5 var(--cond); font-variation-settings: 'wdth' 100; font-feature-settings: 'tnum' 1; padding: 40px 16px 80px; -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 3px solid var(--stat); outline-offset: 2px; }
+/* The athletic voice: extra-condensed, heavy, slanted. */
+.num, .hd { font-style: italic; font-variation-settings: 'wdth' 62; font-weight: 900; letter-spacing: -0.01em; line-height: 0.9; }
+
+/* ── Presentation ── */
+.intro { max-width: 66ch; margin: 0 auto 36px; }
+.wordmark { font-size: var(--t5); }
+.wordmark span { display: block; font: 500 var(--t0)/1.4 var(--cond); font-style: normal; font-variation-settings: 'wdth' 100; color: var(--navy-2); margin-top: 8px; letter-spacing: 0; }
+.intro p { color: var(--navy-2); margin-top: 10px; }
+.stage { display: flex; flex-wrap: wrap; gap: 40px; justify-content: center; align-items: flex-start; }
+.frame-wrap { display: flex; flex-direction: column; gap: 14px; align-items: center; width: 100%; max-width: 390px; }
+.frame-cap { color: var(--navy-2); font-size: var(--t-1); text-align: center; }
+.phone { width: 100%; background: var(--chalk); border-radius: 32px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 30px 60px -30px rgba(14,27,51,.45), 0 0 0 7px var(--navy); }
+.screen { min-height: 780px; position: relative; }
+
+/* ── Header band: navy, like a broadcast bug ── */
+.band { background: var(--navy); color: #fff; padding: 14px 18px 0; position: relative; overflow: hidden; }
+.band::after { content: ''; position: absolute; right: -40px; top: 0; bottom: 0; width: 160px; background: repeating-linear-gradient(-62deg, transparent 0 14px, rgba(255,255,255,.06) 14px 22px); }
+.status { display: flex; justify-content: space-between; font-size: var(--t-1); opacity: .7; margin-bottom: 12px; }
+.topbar { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; position: relative; z-index: 1; }
+.wm { font-size: 1.5rem; }
+.wm i { color: var(--red); font-style: inherit; }
+.pills { display: flex; gap: 4px; }
+.pills button { font: 700 var(--t-1)/1 var(--cond); color: rgba(255,255,255,.7); background: transparent; border: 1px solid rgba(255,255,255,.25); padding: 7px 10px; border-radius: 4px; transform: skewX(-12deg); cursor: pointer; }
+.pills button span { display: inline-block; transform: skewX(12deg); }
+.pills button[aria-pressed="true"] { background: #fff; color: var(--navy); border-color: #fff; }
+.hero { padding: 18px 0 20px; position: relative; z-index: 1; }
+.hero .kicker { font-size: var(--t-1); opacity: .75; }
+.hero h1 { font-size: var(--t6); margin-top: 6px; }
+.hero h1 .n { color: var(--red); }
+.hero p { margin-top: 8px; opacity: .85; font-size: .95rem; max-width: 30ch; }
+
+/* Win chance: a possession bar across the bottom of the band. */
+.poss { background: #0A1428; margin: 0 -18px; padding: 12px 18px 14px; position: relative; z-index: 1; }
+.poss-row { display: flex; justify-content: space-between; align-items: flex-end; }
+.poss-row .label { font-size: .72rem; opacity: .7; }
+.poss-row .num { font-size: var(--t4); }
+.poss-row .num small { font-size: var(--t1); opacity: .6; margin: 0 4px; }
+.poss-row .num .best { color: #FF6B5E; }
+.poss-row .them { text-align: right; }
+.poss-row .them .num { font-size: var(--t2); opacity: .85; }
+.bar { position: relative; height: 12px; margin-top: 10px; background: rgba(255,255,255,.14); transform: skewX(-12deg); overflow: hidden; }
+.bar i { position: absolute; left: 0; top: 0; bottom: 0; }
+.bar .now { background: rgba(255,255,255,.5); }
+.bar .best { background: var(--red); mix-blend-mode: normal; }
+.bar .tick { position: absolute; top: -4px; bottom: -4px; width: 2px; background: #fff; left: 50%; }
+.bar-key { display: flex; justify-content: space-between; font-size: .7rem; opacity: .7; margin-top: 6px; }
+
+/* ── Content ── */
+.content { padding: 18px 16px 0; }
+.section-h { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 0 10px; }
+.section-h h2 { font-size: var(--t3); }
+.section-h span { font-size: var(--t-1); color: var(--navy-2); }
+
+.matchup { background: var(--card); border-radius: 6px; margin-bottom: 12px; overflow: hidden; box-shadow: 0 1px 0 var(--line), 0 0 0 1px var(--line); }
+.mu-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; padding: 12px 14px 8px; gap: 8px; }
+.side .verb { font-size: .72rem; font-weight: 700; }
+.side.in .verb { color: var(--red); }
+.side.out .verb { color: var(--navy-2); }
+.side .name { font-weight: 700; font-size: .95rem; line-height: 1.2; }
+.side .meta { font-size: .72rem; color: var(--navy-2); }
+.side .num { font-size: var(--t4); }
+.side.out { text-align: right; }
+.side.out .num { color: var(--navy-2); }
+.vs { font-size: var(--t-1); color: var(--navy-2); font-style: italic; font-weight: 700; padding-bottom: 6px; }
+/* Head-to-head bar: who's more likely to score more. */
+.h2h { display: flex; height: 26px; margin: 0 14px; transform: skewX(-12deg); overflow: hidden; border-radius: 2px; }
+.h2h span { display: flex; align-items: center; font: 900 italic 0.95rem/1 var(--cond); font-variation-settings: 'wdth' 70; color: #fff; padding: 0 8px; white-space: nowrap; overflow: hidden; }
+.h2h span b { transform: skewX(12deg); display: inline-block; font-weight: inherit; }
+.h2h .a { background: var(--red); }
+.h2h .b { background: #C9CFD8; color: var(--navy); justify-content: flex-end; }
+.h2h.flip .a { background: var(--gold); color: var(--navy); }
+.h2h.sure .b { display: none; }
+/* Range on a strip of yard lines. */
+.field { margin: 10px 14px 0; }
+.field svg { width: 100%; height: 40px; display: block; }
+.verdict { display: flex; gap: 8px; align-items: baseline; padding: 8px 14px 12px; font-size: var(--t-1); color: var(--navy-2); }
+.flag { flex: none; font: 900 italic .72rem/1 var(--cond); font-variation-settings: 'wdth' 75; padding: 4px 8px; color: #fff; transform: skewX(-12deg); }
+.flag b { display: inline-block; transform: skewX(12deg); font-weight: inherit; }
+.flag.red { background: var(--red); }
+.flag.gold { background: var(--gold); color: var(--navy); }
+.flag.navy { background: var(--navy); }
+
+/* Lineup: a box score. */
+.box { background: var(--card); border-radius: 6px; box-shadow: 0 0 0 1px var(--line); margin-top: 18px; }
+.box-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 52px; gap: 0 10px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
+.box-row:first-child { border-top: 0; }
+.box-row .slot { font-size: var(--t1); color: var(--navy-2); }
+.box-row .nm { font-weight: 700; }
+.box-row .meta { font-size: .76rem; color: var(--navy-2); }
+.box-row .num { font-size: var(--t2); text-align: right; }
+.box-row .conf { grid-column: 2 / span 2; display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: .72rem; color: var(--navy-2); }
+.mini { flex: 1; height: 5px; background: #E7EAEF; transform: skewX(-12deg); position: relative; overflow: hidden; }
+.mini i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--navy); }
+.mini.flip i { background: var(--gold); }
+.box-row.new { background: linear-gradient(90deg, rgba(224,58,43,.08), transparent 70%); box-shadow: inset 3px 0 0 var(--red); }
+.grade { font-weight: 700; padding: 0 4px; border-radius: 2px; }
+.grade.good { color: var(--turf); background: rgba(30,138,85,.1); }
+.grade.bad { color: var(--red); background: rgba(224,58,43,.08); }
+.tag { font: 900 italic .7rem/1 var(--cond); font-variation-settings: 'wdth' 75; padding: 2px 5px; margin-left: 4px; vertical-align: 2px; }
+.tag.q { background: var(--gold); color: var(--navy); }
+
+.tabbar { position: sticky; bottom: 0; margin-top: 24px; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--navy); padding: 10px 0 22px; }
+.tabbar a { text-decoration: none; text-align: center; font-size: .72rem; font-weight: 700; color: rgba(255,255,255,.55); display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.tabbar a[aria-current] { color: #fff; }
+.tabbar a[aria-current]::before { content: ''; width: 26px; height: 3px; background: var(--red); transform: skewX(-12deg); margin: -10px 0 7px; }
+.tabbar svg { width: 22px; height: 22px; }
+
+/* ── Games: a scoreboard ticker ── */
+.sports { display: flex; gap: 6px; overflow-x: auto; padding: 14px 16px; margin: 0; scrollbar-width: none; background: #fff; border-bottom: 1px solid var(--line); }
+.sports button { flex: none; font: 800 italic .85rem/1 var(--cond); font-variation-settings: 'wdth' 75; color: var(--navy-2); background: transparent; border: 0; padding: 8px 10px; cursor: pointer; transform: skewX(-12deg); }
+.sports button b { display: inline-block; transform: skewX(12deg); font-weight: inherit; }
+.sports button[aria-pressed="true"] { background: var(--navy); color: #fff; }
+.sports button small { opacity: .6; margin-left: 4px; font-style: normal; }
+.game { background: var(--card); box-shadow: 0 0 0 1px var(--line); border-radius: 6px; margin-bottom: 10px; overflow: hidden; }
+.g-top { display: flex; justify-content: space-between; font-size: .72rem; font-weight: 700; color: var(--navy-2); padding: 8px 12px 4px; }
+.g-top .live { color: var(--red); }
+.g-top .live::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--red); margin-right: 5px; vertical-align: 1px; }
+.team { display: grid; grid-template-columns: 8px 58px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 4px 12px 4px 0; }
+.team .stripe { height: 30px; transform: skewX(-12deg); margin-left: -2px; }
+.team .abbr { font-size: var(--t2); }
+.team .name { font-size: .85rem; color: var(--navy-2); }
+.team .val { font-size: var(--t2); text-align: right; }
+.team .val.line { font: 600 .9rem/1 var(--cond); color: var(--navy-2); }
+.team.lose .abbr, .team.lose .val { color: #9AA3B2; }
+.g-wp { display: flex; align-items: center; gap: 10px; padding: 6px 12px 10px; font-size: .72rem; color: var(--navy-2); }
+.g-wp .split { flex: 1; display: flex; height: 6px; transform: skewX(-12deg); overflow: hidden; }
+.g-wp .split i { display: block; }
+.g-wp b { color: var(--stat); white-space: nowrap; }
+.yours { font-size: .74rem; font-weight: 700; color: var(--red); padding: 0 12px 10px; }
+
+/* ── Sheet ── */
+.sheet { max-width: 860px; margin: 56px auto 0; border-top: 3px solid var(--navy); padding-top: 24px; }
+.sheet h2 { font-size: var(--t4); margin-bottom: 16px; }
+.swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 12px; margin-bottom: 26px; }
+.sw { font-size: var(--t-1); }
+.sw i { display: block; height: 52px; transform: skewX(-12deg); margin: 0 6px 8px; }
+.sw span { display: block; color: var(--navy-2); }
+.type-row { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 16px; padding: 10px 0; border-top: 1px solid var(--line); align-items: baseline; }
+.type-row > span:first-child { color: var(--navy-2); font-size: var(--t-1); }
+.notes { color: var(--navy-2); max-width: 66ch; margin-top: 22px; }
+.notes li { margin: 6px 0 6px 18px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sweep { animation: sweep .9s cubic-bezier(.2,.8,.2,1) both; animation-delay: var(--d, .1s); transform-origin: left; }
+  @keyframes sweep { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+}
+@media (max-width: 440px) { body { padding: 20px 10px 60px; } .type-row { grid-template-columns: 1fr; gap: 2px; } }
+</style>
+</head>
+<body>
+
+<header class="intro">
+  <div class="wordmark hd">Dead Money<span>Game-day redesign, mockup</span></div>
+  <p>Built like a broadcast stat package. One typeface, Archivo, at two widths: extra-condensed italic for numbers and headlines, normal width for reading. Every probability is a head-to-head bar, and each player's likely range sits on a strip of yard lines. Data is your demo league's real week 16 ESPN projections; game lines are samples.</p>
+</header>
+
+<main class="stage">
+  <!-- ── Screen 1: Start / Sit ── -->
+  <div class="frame-wrap">
+    <div class="phone" role="img" aria-label="Start / Sit screen mockup">
+      <div class="screen">
+        <div class="band">
+          <div class="status"><span>9:41</span><span>Week 16</span></div>
+          <div class="topbar">
+            <span class="wm hd">Dead<i>Money</i></span>
+            <div class="pills" role="group" aria-label="Team"><button aria-pressed="true"><span>Spooky</span></button><button aria-pressed="false"><span>Alt</span></button><button aria-pressed="false"><span>League 2</span></button></div>
+          </div>
+          <div class="hero">
+            <div class="kicker">Before Friday 1:00 kickoff</div>
+            <h1 class="hd"><span class="n">3</span> lineup moves</h1>
+            <p>One receiver is ruled out. These swaps add 30 projected points.</p>
+          </div>
+          <div class="poss" aria-label="Win chance">
+            <div class="poss-row">
+              <div><div class="label">Chance you beat Rival</div><div class="num">61<small>→</small><span class="best">89%</span></div></div>
+              <div class="them"><div class="label">Projected</div><div class="num">123.7<small>vs</small>86.1</div></div>
+            </div>
+            <div class="bar"><i class="best sweep" style="width:89%;--d:.3s"></i><i class="now" style="width:61%"></i><span class="tick"></span></div>
+            <div class="bar-key"><span>White: current lineup</span><span>Red: best lineup</span></div>
+          </div>
+        </div>
+
+        <div class="content">
+          <div class="section-h"><h2 class="hd">The moves</h2><span>Chance to score more</span></div>
+          <div id="moves"></div>
+
+          <div class="section-h" style="margin-top:20px"><h2 class="hd">Best lineup</h2><span>Proj. points</span></div>
+          <div class="box" id="box"></div>
+        </div>
+
+        <nav class="tabbar" aria-label="Main">
+          <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14"/></svg>Games</a>
+          <a href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M4 12h16M4 17h7"/></svg>Lineups</a>
+          <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Players</a>
+          <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19l5-6 4 3 7-9"/></svg>Model</a>
+        </nav>
+      </div>
+    </div>
+    <p class="frame-cap">Start / Sit: the broadcast band says what to do and your win chance; each move is a head-to-head card.</p>
+  </div>
+
+  <!-- ── Screen 2: Games ── -->
+  <div class="frame-wrap">
+    <div class="phone" role="img" aria-label="Games screen mockup">
+      <div class="screen">
+        <div class="band">
+          <div class="status"><span>9:41</span><span>Tue Dec 15</span></div>
+          <div class="topbar">
+            <span class="wm hd">Dead<i>Money</i></span>
+            <div class="pills" role="group" aria-label="Day"><button aria-pressed="false"><span>Mon</span></button><button aria-pressed="true"><span>Today</span></button><button aria-pressed="false"><span>Wed</span></button></div>
+          </div>
+          <div class="hero" style="padding-bottom:16px">
+            <div class="kicker">58 games · 15 final · 43 to play</div>
+            <h1 class="hd">Tonight</h1>
+          </div>
+        </div>
+        <div class="sports" role="group" aria-label="Sport">
+          <button aria-pressed="true"><b>All<small>58</small></b></button><button aria-pressed="false"><b>NBA<small>2</small></b></button><button aria-pressed="false"><b>NHL<small>11</small></b></button><button aria-pressed="false"><b>CBB<small>30</small></b></button><button aria-pressed="false"><b>My teams</b></button>
+        </div>
+        <div class="content" id="games"></div>
+        <nav class="tabbar" aria-label="Main">
+          <a href="#" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 5v14M16 5v14"/></svg>Games</a>
+          <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h10M4 12h16M4 17h7"/></svg>Lineups</a>
+          <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Players</a>
+          <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19l5-6 4 3 7-9"/></svg>Model</a>
+        </nav>
+      </div>
+    </div>
+    <p class="frame-cap">Games: a scoreboard in team colors. The split bar under each game is the model's win chance.</p>
+  </div>
+</main>
+
+<section class="sheet" aria-labelledby="sys-h">
+  <h2 id="sys-h" class="hd">The system</h2>
+  <div class="swatches">
+    <div class="sw"><i style="background:#F4F5F1;outline:1px solid #D9DDE3"></i>Chalk<span>#F4F5F1 ground</span></div>
+    <div class="sw"><i style="background:#0E1B33"></i>Navy<span>#0E1B33 ink, bands</span></div>
+    <div class="sw"><i style="background:#E03A2B"></i>Red<span>your move</span></div>
+    <div class="sw"><i style="background:#2D6CDF"></i>Stat blue<span>the model</span></div>
+    <div class="sw"><i style="background:#1E8A55"></i>Turf<span>good</span></div>
+    <div class="sw"><i style="background:#F2B705"></i>Gold<span>coin flip</span></div>
+  </div>
+  <div class="type-row"><span>Headline, 61px</span><span class="hd" style="font-size:3.815rem">3 lineup moves</span></div>
+  <div class="type-row"><span>Stat, 39px</span><span class="num" style="font-size:2.441rem">61 → 89%</span></div>
+  <div class="type-row"><span>Section, 31px</span><span class="hd" style="font-size:1.953rem">The moves</span></div>
+  <div class="type-row"><span>Body, 16px</span><span>One receiver is ruled out. These swaps add 30 projected points.</span></div>
+  <div class="type-row"><span>Detail, 13px</span><span style="font-size:.8rem;color:var(--navy-2)">SEA vs LAR, Fri 8:15 · D matchup</span></div>
+  <ul class="notes">
+    <li>Archivo's width axis does the work of two typefaces: 62% width, black, italic for anything you'd see on a scoreboard; 100% width for sentences. Digits are tabular, so columns line up.</li>
+    <li>One slant, 12°, everywhere something is a graphic: bars, flags, tabs, team stripes. Text and cards stay upright, so it reads as speed, not noise.</li>
+    <li>Head-to-head bars replace percentage badges. Gold means the two are within a few points: a coin flip.</li>
+    <li>Ranges sit on yard lines: the thick bar is the likely range (10th to 90th percentile), the tick is the projection.</li>
+  </ul>
+</section>
+
+<script>
+const SD = { QB: [4.80, .187], RB: [2.70, .351], WR: [2.65, .416], TE: [3.15, .332] };
+const sd = (pos, p) => SD[pos][0] + SD[pos][1] * p;
+const Z = 1.2816;
+const range = (pos, p) => [Math.max(0, p - Z * sd(pos, p)), p + Z * sd(pos, p)];
+const NS = 'http://www.w3.org/2000/svg';
+function el(tag, attrs) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; }
+
+// A strip of yard lines (0-40 pts), one lane per player: range bar + projection tick.
+function field(svg, lanes) {
+  const W = 340, H = 40, X = v => 10 + Math.min(v, 40) / 40 * (W - 20);
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none');
+  svg.appendChild(el('rect', { x: 0, y: 0, width: W, height: H, fill: '#EEF5EF' }));
+  for (let v = 0; v <= 40; v += 5) {
+    svg.appendChild(el('line', { x1: X(v), x2: X(v), y1: 0, y2: H, stroke: '#fff', 'stroke-width': v % 10 ? 1 : 2.5 }));
+    if (v % 10 === 0 && v) { const t = el('text', { x: X(v) + 3, y: H - 4, 'font-size': 8, 'font-weight': 800, fill: '#9FBFA8', 'font-family': 'Archivo' }); t.textContent = v; svg.appendChild(t); }
+  }
+  lanes.forEach((l, i) => {
+    const y = 9 + i * 13, [lo, hi] = l.range;
+    const r = el('rect', { x: X(lo), y: y, width: Math.max(2, X(hi) - X(lo)), height: 7, fill: l.color, class: 'sweep', transform: `skewX(-12)`, 'transform-origin': `${X(lo)} ${y}` });
+    r.style.setProperty('--d', (.2 + i * .12) + 's');
+    svg.appendChild(r);
+    svg.appendChild(el('rect', { x: X(l.proj) - 1.5, y: y - 3, width: 3, height: 13, fill: '#0E1B33' }));
+  });
+}
+
+const moves = [
+  { inn: ['Jaxon Smith-Njigba', 'WR', 19.8, 'SEA vs LAR, Fri 8:15'], out: ['Barion Brown', 'WR', 0, 'Ruled out'], p: 1, flag: ['red', 'Out'], why: 'Brown is ruled out. Anyone beats zero.' },
+  { inn: ['Jaylen Warren', 'RB', 16.9, 'PIT vs CAR, Sun 1:00'], out: ['Tyler Allgeier', 'RB', 7.8, 'ARI at NO, Sun 1:00'], p: .81, flag: ['navy', 'Clear call'], why: 'Bigger role. Allgeier’s easy matchup doesn’t close a 9-point gap.' },
+  { inn: ['Luther Burden III', 'WR', 12.7, 'CHI vs GB, Fri 1:00'], out: ['Emeka Egbuka', 'WR', 11.5, 'TB at ATL, Sun 1:00'], p: .54, flag: ['gold', 'Coin flip'], why: 'Nearly identical ranges. Either choice is fine.' },
+];
+const mbox = document.getElementById('moves');
+moves.forEach((m, i) => {
+  const d = document.createElement('article'); d.className = 'matchup';
+  const pct = Math.round(m.p * 100), cls = m.p >= .995 ? 'sure' : (m.p < .55 ? 'flip' : '');
+  d.innerHTML = `<div class="mu-head">
+      <div class="side in"><div class="verb">Start</div><div class="num">${m.inn[2].toFixed(1)}</div><div class="name">${m.inn[0]}</div><div class="meta">${m.inn[3]}</div></div>
+      <div class="vs">vs</div>
+      <div class="side out"><div class="verb">Bench</div><div class="num">${m.out[2].toFixed(1)}</div><div class="name">${m.out[0]}</div><div class="meta">${m.out[3]}</div></div>
+    </div>
+    <div class="h2h ${cls}" role="img" aria-label="${m.inn[0]} ${pct}% to score more">
+      <span class="a sweep" style="width:${pct}%;--d:${.3 + i * .15}s"><b>${cls === 'sure' ? 'Certain' : pct + '%'}</b></span><span class="b" style="width:${100 - pct}%"><b>${100 - pct}%</b></span>
+    </div>
+    ${m.out[2] > 0 ? '<div class="field"><svg aria-hidden="true"></svg></div>' : ''}
+    <div class="verdict"><span class="flag ${m.flag[0]}"><b>${m.flag[1]}</b></span><span>${m.why}</span></div>`;
+  mbox.appendChild(d);
+  const svg = d.querySelector('svg');
+  if (svg) field(svg, [
+    { range: range(m.inn[1], m.inn[2]), proj: m.inn[2], color: cls === 'flip' ? '#F2B705' : '#E03A2B' },
+    { range: range(m.out[1], m.out[2]), proj: m.out[2], color: '#B8C0CC' },
+  ]);
+});
+
+const lineup = [
+  ['QB', 'Dak Prescott', 'DAL vs JAX, Sun 8:20', 'B', '', 18.0, .97, 'Murray'],
+  ['RB', 'Jaylen Warren', 'PIT vs CAR, Sun 1:00', 'A−', 'good', 16.9, .76, 'K. Williams', true],
+  ['RB', 'Javonte Williams', 'DAL vs JAX, Sun 8:20', 'F', 'bad', 16.1, .74, 'K. Williams', false, 'Q'],
+  ['WR', 'Jaxon Smith-Njigba', 'SEA vs LAR, Fri 8:15', 'D', 'bad', 19.8, .73, 'Egbuka', true],
+  ['WR', 'Luther Burden III', 'CHI vs GB, Fri 1:00', 'B', '', 12.7, .54, 'Egbuka', true],
+  ['TE', 'Tommy Tremble', 'CAR at PIT, Sun 1:00', 'D', 'bad', 6.1, .61, 'Knox'],
+  ['FLEX', 'Drake London', 'ATL vs TB, Sun 1:00', 'A', 'good', 15.3, .63, 'Egbuka'],
+];
+document.getElementById('box').innerHTML = lineup.map(r => `
+  <div class="box-row${r[8] ? ' new' : ''}">
+    <span class="slot num">${r[0]}</span>
+    <div><div class="nm">${r[1]}${r[9] ? `<span class="tag q">${r[9]}</span>` : ''}</div><div class="meta">${r[2]} · <span class="grade ${r[4]}">${r[3]} matchup</span></div></div>
+    <span class="num">${r[5].toFixed(1)}</span>
+    <div class="conf"><span class="mini${r[6] < .55 ? ' flip' : ''}"><i style="width:${r[6] * 100}%"></i></span><span>${r[6] < .55 ? 'Coin flip' : Math.round(r[6] * 100) + '%'} over ${r[7]}</span></div>
+  </div>`).join('');
+
+const games = [
+  { lg: 'NBA', t: '7:00 PM', a: ['SA', 'Spurs', '#8A9BA6', '−4.5'], h: ['CLE', 'Cavaliers', '#860038', '+4.5'], wp: .66, yours: 'Wembanyama is in your DFS pool' },
+  { lg: 'NHL', t: '2nd · 8:41', live: true, a: ['FLA', 'Panthers', '#C8102E', '2'], h: ['BOS', 'Bruins', '#FFB81C', '1'], wp: .58 },
+  { lg: 'NHL', t: '7:30 PM', a: ['NYR', 'Rangers', '#0038A8', '+120'], h: ['NJD', 'Devils', '#CE1126', '−140'], wp: .45 },
+  { lg: 'CBB', t: '8:00 PM', a: ['CAM', 'Campbell', '#F58025', '+19.5'], h: ['DUKE', 'Duke', '#00539B', '−19.5'], wp: .05 },
+];
+document.getElementById('games').innerHTML = games.map((g, i) => {
+  const team = (t, lose, live) => `<div class="team${lose ? ' lose' : ''}"><span class="stripe" style="background:${t[2]}"></span><span class="abbr num">${t[0]}</span><span class="name">${t[1]}</span><span class="val ${live ? 'num' : 'line'}">${t[3]}</span></div>`;
+  const fav = g.wp >= .5 ? g.a[0] : g.h[0], p = Math.round(Math.max(g.wp, 1 - g.wp) * 100);
+  return `<article class="game">
+    <div class="g-top"><span>${g.lg}</span><span class="${g.live ? 'live' : ''}">${g.t}</span></div>
+    ${team(g.a, false, g.live)}${team(g.h, g.live, g.live)}
+    <div class="g-wp"><span class="split"><i class="sweep" style="width:${g.wp * 100}%;background:${g.a[2]};--d:${.2 + i * .1}s"></i><i style="width:${100 - g.wp * 100}%;background:${g.h[2]}"></i></span><b>Model: ${fav} ${p}%</b></div>
+    ${g.yours ? `<p class="yours">${g.yours}</p>` : ''}
+  </article>`;
+}).join('');
+</script>
+</body>
+</html>

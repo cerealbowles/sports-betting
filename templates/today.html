@@ -1,16 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Today — Dead Money{% endblock %}
+{% block title %}Today — The Bear Den{% endblock %}
 
 {% block content %}
-{% set _flavor_lines = [
-    'The board is restless tonight.',
-    'Something wicked this way covers.',
-    'The spirits favor the underdog.',
-    'Lines are shifting in the dark.',
-    'The house always has a tell.',
-    'Fresh bones, fresh edges.'
-] %}
-{% set _flavor = _flavor_lines[(sport_summaries | map(attribute='games_today') | sum) % (_flavor_lines | length)] %}
 {% set _games_tonight = sport_summaries | map(attribute='games_today') | sum %}
 {% set _to_go = all_games_today | rejectattr('status', 'in', ['Live', 'Final']) | list | length %}
 {% set _strong_count = top_picks | selectattr('k_label', 'in', ['A', 'Strong']) | list | length %}
@@ -38,7 +29,7 @@
 <div class="hub-greeting hub-greeting-stacked">
     <div>
         <span class="hub-kicker">{{ today_display }}{% if live_games_today %} · <span style="color:var(--orange);">{{ live_games_today | length }} live</span>{% endif %}{% if _to_go %} · {{ _to_go }} to go{% endif %}</span>
-        <h1 class="hub-title">{{ _flavor }}</h1>
+        <h1 class="hub-title">Tonight</h1>
     </div>
     {% if sport_counts %}
     <div class="sport-chip-bar" id="hub-sport-filter" role="group" aria-label="Filter by sport" style="margin-bottom:0;">
@@ -171,11 +162,11 @@
     <img src="{{ _lock.logo_url }}" alt="" loading="lazy" onerror="this.style.display='none'" style="position:absolute; z-index:0; top:50%; right:-30px; transform:translateY(-50%); height:230px; width:230px; object-fit:contain; opacity:0.14; filter:grayscale(15%); pointer-events:none; user-select:none;">
     {% endif %}
     <div style="position:relative; z-index:1; display:flex; align-items:center; gap:10px;">
-        <span style="font-family:var(--font-cond); font-size:0.78rem; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:var(--orange);">Lock of the Night</span>
+        <span style="font-family:var(--font-cond); font-size:0.78rem; font-weight:700; color:var(--orange);">Best Bet Tonight</span>
         <span class="kelly-verdict {{ _lock.k_cls }}">{{ _lock.k_label }}</span>
     </div>
     <div style="position:relative; z-index:1; display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px 24px;">
-        <span style="font-family:var(--font-display); font-size:3.2rem; line-height:0.9; color:var(--orange);">{{ _lock.pick_label }}</span>
+        <span style="font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size:3.2rem; line-height:0.9; color:var(--orange);">{{ _lock.pick_label }}</span>
         <span style="font-size:0.95rem; color:var(--silver);">{{ _lock.sport }} {{ _lock.market }} · {{ _lock.matchup }}{% if _lock.game_time_utc %} · <span class="game-time" data-utc="{{ _lock.game_time_utc }}">—</span>{% endif %}</span>
     </div>
     <div style="position:relative; z-index:1; display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:10px; max-width:420px;">
@@ -191,7 +182,7 @@
 
 <section class="card hub-board" aria-labelledby="board-h">
     <div class="hub-board-head">
-        <h2 id="board-h">The Graveyard Shift</h2>
+        <h2 id="board-h">All games</h2>
         <span class="small">Lines: DraftKings · Model edge in green</span>
     </div>
     {% if all_games_today %}
@@ -228,7 +219,7 @@
 <aside class="hub-rail">
     <section class="card hub-rail-card" aria-labelledby="wire-h">
         <div class="hub-rail-head">
-            <h2 id="wire-h">Whispers</h2>
+            <h2 id="wire-h">The Ticker</h2>
             <a href="{{ url_for('whispers_page') }}">All updates</a>
         </div>
         {% if whispers %}

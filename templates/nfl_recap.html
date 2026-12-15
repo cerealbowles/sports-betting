@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}NFL Season Recap — Dead Money{% endblock %}
+{% block title %}NFL Season Recap — The Bear Den{% endblock %}
 
 {% block head %}
 <style>
 .recap-week-card { margin-bottom: 14px; scroll-margin-top: 14px; }
 .recap-week-hdr { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.recap-week-hdr h2 { font-family: var(--font-display); font-size: 1.15rem; }
+.recap-week-hdr h2 { font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 1.15rem; }
 .recap-infeasible { color: var(--text-muted); font-size: 0.82rem; padding: 2px 0 4px; }
 
 /* ── Week-jump nav — anchors to each week card below, so the viewer
@@ -31,7 +31,7 @@
 .recap-kpi-card.recap-kpi-best { border-color: var(--orange); background: var(--orange-dim); }
 .recap-kpi-label {
     color: var(--text-muted); font-family: var(--font-cond); font-size: 0.66rem;
-    font-weight: 600; letter-spacing: 1px; text-transform: uppercase; white-space: nowrap;
+    font-weight: 600; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis;
 }
 .recap-kpi-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 1.25rem; font-weight: 700; color: var(--text); line-height: 1.15; }
@@ -44,7 +44,6 @@
 .recap-tabs { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; margin: 10px 10px 0; }
 .recap-tab {
     flex: 1; padding: 8px 6px; font-size: 0.72rem; font-weight: 700;
-    letter-spacing: 0.3px; text-transform: uppercase;
     border: none; border-right: 1px solid var(--border); border-radius: 0;
     background: var(--bg-card-2); color: var(--text-muted); cursor: pointer;
     box-shadow: none; transform: none;
@@ -54,7 +53,7 @@
 .recap-panel[hidden] { display: none; }
 .recap-panel { padding: 10px; }
 .recap-panel h3 {
-    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.5px;
+    font-size: 0.68rem;
     color: var(--text-muted); margin-bottom: 6px;
 }
 .recap-picks-scroll { overflow-x: auto; }
@@ -69,8 +68,7 @@
 .recap-top-players tr:not(.recap-top-hit) td { color: var(--text-muted); }
 .recap-top-players .recap-rank { font-family: var(--font-mono); color: var(--text-muted); }
 .recap-picked-badge {
-    display: inline-block; font-size: 0.65rem; font-weight: 700; text-transform: uppercase;
-    letter-spacing: 0.3px; padding: 1px 6px; border-radius: 10px; margin-right: 4px;
+    display: inline-block; font-size: 0.65rem; font-weight: 700; padding: 1px 6px; border-radius: 10px; margin-right: 4px;
     background: var(--bg-card-2); border: 1px solid var(--border); color: var(--text-muted);
 }
 .recap-picked-badge.recap-picked-active { color: var(--orange); border-color: var(--orange); }
@@ -103,7 +101,7 @@
 {% set best_capture = recap_summary.objectives | map(attribute='avg_capture_rate') | select('ne', none) | list %}
 {% set best_capture = (best_capture | max) if best_capture else none %}
 <div class="card">
-    <h2 style="font-family: var(--font-display); font-size: 1.1rem; margin-bottom: 10px;">Season track record</h2>
+    <h2 style="font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 1.1rem; margin-bottom: 10px;">Season track record</h2>
     <div class="recap-kpi-row">
         {% for o in recap_summary.objectives %}
         <div class="recap-kpi-card{% if best_capture is not none and o.avg_capture_rate == best_capture %} recap-kpi-best{% endif %}">
@@ -203,7 +201,7 @@
         </div>
         {% if w.top_players_by_position %}
         <div style="padding: 10px; border-top: 1px solid var(--border);">
-            <h3 style="font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 6px;">Top by actual points, per position — where our picks landed</h3>
+            <h3 style="font-size: 0.68rem; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 6px;">Top by actual points, per position — where our picks landed</h3>
             <p style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 8px;">Split by position rather than one combined ranking — QBs score highest on average but a lineup only ever rosters one, so a flat top 20 would be mostly QBs and tell you little about your RB/WR/TE picks.</p>
             <div class="recap-postabs-wrap">
                 <div class="recap-tabs" role="tablist" aria-label="Position">
@@ -250,7 +248,7 @@
         {% endif %}
         {% if w.lineup_percentiles %}
         <div style="padding: 10px; border-top: 1px solid var(--border);">
-            <h3 style="font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 6px;">Percentile vs. 150 alternative pre-game lineups</h3>
+            <h3 style="font-size: 0.68rem; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 6px;">Percentile vs. 150 alternative pre-game lineups</h3>
             <p style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 8px;">Each of the 150 is the ILP-optimal lineup under its own random blend of this week's real projection/Sim Median/Sim Ceiling signals — not random guesses, each individually defensible — then scored by what actually happened, same as our own picks. Shows whether a miss was "we built a bad lineup" or "this was a genuinely hard week to predict" (real scores often cluster tightly when the three signals agree on who the best players were, same as this week's actual spread below).</p>
             <table class="table">
                 <thead><tr><th>Objective</th><th>Actual</th><th>Beat</th><th>Percentile</th></tr></thead>

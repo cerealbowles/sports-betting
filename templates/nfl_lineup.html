@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}The Lab — NFL Fantasy — Dead Money{% endblock %}
+{% block title %}The Lab — NFL Fantasy — The Bear Den{% endblock %}
 
 {% block head %}
 <style>
@@ -45,7 +45,7 @@
     display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px;
     margin-bottom: 12px;
 }
-.dfs-optimal-hdr h2 { font-family: var(--font-display); font-size: 1.3rem; }
+.dfs-optimal-hdr h2 { font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 1.3rem; }
 .dfs-cap-meter { font-family: var(--font-mono); font-size: 0.85rem; color: var(--text-muted); }
 .dfs-cap-meter strong { color: var(--text); }
 .dfs-pool-section { margin-bottom: 18px; }
@@ -61,9 +61,9 @@
 
 /* ── Roster & cap settings ── */
 .dfs-settings { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; margin-bottom: 16px; }
-.dfs-settings-hdr { font-family: var(--font-cond); font-weight: 700; font-size: 0.82rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+.dfs-settings-hdr { font-family: var(--font-cond); font-weight: 700; font-size: 0.82rem; color: var(--text-muted); margin-bottom: 8px; }
 .dfs-settings-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
-.dfs-settings-field { display: flex; flex-direction: column; gap: 3px; font-size: 0.72rem; color: var(--text-muted); font-family: var(--font-cond); font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+.dfs-settings-field { display: flex; flex-direction: column; gap: 3px; font-size: 0.72rem; color: var(--text-muted); font-family: var(--font-cond); font-weight: 700; }
 .dfs-settings-field input {
     background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm);
     color: var(--text); padding: 6px 8px; font-size: 0.85rem; font-family: var(--font-mono);
@@ -132,6 +132,7 @@
 
 <div class="lab-subnav">
     <div class="gy-seg" role="group" aria-label="Fantasy view">
+        <a href="{{ url_for('nfl_start_sit') }}" class="gy-seg-a">My leagues</a>
         <button type="button" class="on" id="dfs-view-tab-builder" aria-pressed="true" onclick="dfsShowView('builder')">Builder</button>
         <button type="button" id="dfs-view-tab-rankings" aria-pressed="false" onclick="dfsShowView('rankings')">Rankings</button>
         <a href="{{ url_for('nfl_compare', week=week_ctx.week) }}" class="gy-seg-a">Compare</a>
@@ -298,6 +299,8 @@
 
 {# ── 2. Player points ── #}
 {% set outs = pool | selectattr('likely_out') | list %}
+{# Lock/ban icons, referenced by <use> from every pool-table row (~380 rows). #}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="lab-i-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></symbol><symbol id="lab-i-ban" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"></circle><path d="M6.5 6.5l11 11"></path></symbol></defs></svg>
 <section id="players" class="card lab-card" aria-labelledby="p-h">
     <div class="lab-head">
         <div>
@@ -305,6 +308,7 @@
             <p class="set-sub" style="margin-bottom:0;">Proj is the combined projection (◆ = uses the market's team total, QBs only), with the range past projections actually landed in. Each curve is that player's simulated points. Boom = 20+ (TE 15+, DST 10+). Bust = under 5 (DST under 2).</p>
         </div>
         <div class="lab-tools">
+            <label class="gy-field"><span class="sr-only">Find a player</span><input type="search" id="lab-search" placeholder="Find player or team" autocomplete="off"></label>
             <div class="lab-pos" role="group" aria-label="Position" id="lab-pos">
                 {% for pos in ['All', 'QB', 'RB', 'WR', 'TE', 'DST'] %}<button type="button" data-pos="{{ pos }}" aria-pressed="{{ 'true' if loop.first else 'false' }}"{% if loop.first %} class="on"{% endif %}>{{ pos }}</button>{% endfor %}
             </div>
@@ -335,7 +339,7 @@
             <tbody>
             {% for p in pool %}
             {% set L = p.id in locks %}{% set B = p.id in bans %}
-            <tr data-pos="{{ p.position }}" data-med="{{ p.sim_median }}" data-adj="{{ p.adj_median if p.adj_median is defined else p.sim_median }}" data-comb="{{ p.combined if p.combined is not none else -1 }}" data-ceil="{{ p.sim_ceiling }}" data-boom="{{ p.boom_pct if p.boom_pct is not none else -1 }}" data-bust="{{ p.bust_pct if p.bust_pct is not none else 101 }}" data-value="{{ p.value_per_k or 0 }}" data-gap="{{ p.price_gap if p.price_gap is defined and p.price_gap is not none else -99999 }}" data-out="{{ '1' if p.likely_out }}" class="{{ 'locked' if L }}{{ ' banned' if B }}{{ ' out' if p.likely_out }}">
+            <tr data-pos="{{ p.position }}" data-name="{{ (p.name ~ ' ' ~ p.team ~ ' ' ~ p.opponent) | lower }}" data-med="{{ p.sim_median }}" data-adj="{{ p.adj_median if p.adj_median is defined else p.sim_median }}" data-comb="{{ p.combined if p.combined is not none else -1 }}" data-ceil="{{ p.sim_ceiling }}" data-boom="{{ p.boom_pct if p.boom_pct is not none else -1 }}" data-bust="{{ p.bust_pct if p.bust_pct is not none else 101 }}" data-value="{{ p.value_per_k or 0 }}" data-gap="{{ p.price_gap if p.price_gap is defined and p.price_gap is not none else -99999 }}" data-out="{{ '1' if p.likely_out }}" class="{{ 'locked' if L }}{{ ' banned' if B }}{{ ' out' if p.likely_out }}">
                 <th scope="row">
                     <span class="lab-pl">{{ p.name }}{% if p.likely_out %}<span class="gy-tag bad">Out?</span>{% endif %}{% if p.fd_injury %}<span class="gy-tag{{ ' bad' if p.fd_out }}" title="FanDuel injury status">{{ p.fd_injury }}</span>{% endif %}{% if p.fd_value %}<span class="gy-tag lab-val" title="FanDuel charges ${{ '{:,}'.format(p.price_gap) }} less than our model's price, and sim points per $1k are above the pool median. Context, not a pick: not yet validated.">Value</span>{% endif %}{% if p.id in in_balanced %}<span class="lab-in">● in lineup</span>{% endif %}</span>
                     <span class="lab-pl-sub">{{ p.position }} · {{ p.team }} vs {{ p.opponent }}{% if p.mgrade %} · <span class="lab-mg {{ p.mtone }}" title="{{ p.opponent }} defense vs {{ p.position }}s">{{ p.mgrade }} {{ '+' if p.mpct > 0 }}{{ p.mpct }}%</span>{% endif %}</span>
@@ -349,8 +353,8 @@
                 <td class="r mono" style="color:{{ '#ff8a8a' if p.bust_pct and p.bust_pct >= 40 else 'var(--silver)' }};">{{ p.bust_pct ~ '%' if p.bust_pct is not none else '—' }}</td>
                 <td class="r"><span class="mono">${{ '{:,}'.format(p.salary) }}</span>{% if p.value_per_k %}<span class="lab-vk mono">{{ p.value_per_k }}/k</span>{% endif %}{% if p.fd_salary is defined and p.fd_salary is not none %}<span class="lab-vk mono" title="FanDuel ${{ '{:,}'.format(p.fd_salary) }} vs our model ${{ '{:,}'.format(p.model_salary) }}">{% if fd_info.use %}ours {{ k(p.model_salary) }}{% else %}FD {{ k(p.fd_salary) }}{% endif %} <span style="color:{{ 'var(--win)' if p.price_gap >= 500 else ('#ff8a8a' if p.price_gap <= -500 else 'inherit') }};">{{ '+' if p.price_gap > 0 else ('−' if p.price_gap < 0) }}{{ k(p.price_gap | abs) }}</span></span>{% elif fd_info %}<span class="lab-vk">not on FD</span>{% endif %}</td>
                 <td class="r nowrap">
-                    <button type="button" class="lab-lb lock{{ ' on' if L }}" aria-pressed="{{ 'true' if L else 'false' }}" aria-label="Lock {{ p.name }}" data-act="lock" data-id="{{ p.id }}"{% if p.likely_out or p.fd_out %} disabled{% endif %}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg></button>
-                    <button type="button" class="lab-lb ban{{ ' on' if B }}" aria-pressed="{{ 'true' if B else 'false' }}" aria-label="Ban {{ p.name }}" data-act="ban" data-id="{{ p.id }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M6.5 6.5l11 11"></path></svg></button>
+                    <button type="button" class="lab-lb lock{{ ' on' if L }}" aria-pressed="{{ 'true' if L else 'false' }}" aria-label="Lock {{ p.name }}" data-act="lock" data-id="{{ p.id }}"{% if p.likely_out or p.fd_out %} disabled{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#lab-i-lock"/></svg></button>
+                    <button type="button" class="lab-lb ban{{ ' on' if B }}" aria-pressed="{{ 'true' if B else 'false' }}" aria-label="Ban {{ p.name }}" data-act="ban" data-id="{{ p.id }}"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#lab-i-ban"/></svg></button>
                 </td>
             </tr>
             {% endfor %}
@@ -438,6 +442,7 @@
             </div>
             {% if b.res %}
             <ul class="lab-build-list">
+                <li class="lab-build-cols" aria-hidden="true"><span></span><span>Player</span><span>Salary</span><span>{{ b.objective.split('_')[1] | capitalize }}</span></li>
                 {% for pl in b.res.lineup %}
                 <li{% if pl.slot == 'MVP' %} class="lab-mvp"{% endif %}><span class="slot">{{ pl.slot }}</span><span class="nm{{ ' locked' if pl.id in locks }}">{{ '● ' if pl.id in locks }}{{ pl.name }}{% if single %} <span class="small">{{ pl.position }} · {{ pl.team }}</span>{% endif %}</span><span class="mono sal">{{ k(pl.salary) }}</span><span class="mono">{{ (pl[b.objective] * pl.get('mult', 1)) | round(1) }}</span></li>
                 {% endfor %}
@@ -491,7 +496,7 @@
         </div>
         {% if recap.zeros %}
         <div class="lab-zeros">
-            <span class="gy-kpi-label" style="color:#ff8a8a;">Week {{ recap.zeros_week }} zeros</span>
+            <span class="gy-kpi-label" style="color:#C62828;">Week {{ recap.zeros_week }} zeros</span>
             <ul>{% for z in recap.zeros %}<li><span>{{ z.name }}</span><span class="mono">{{ z.projection }} → 0.0</span></li>{% endfor %}</ul>
             <p class="small">Projected but didn't produce. The likely-out check above now runs before every build.</p>
         </div>
@@ -554,7 +559,22 @@ function labOpenSim(id, btn) {
     var table = document.getElementById('lab-table');
     if (!table) return;
     var tbody = table.querySelector('tbody'), pos = 'All', showOut = false, all = false;
-    var rows = Array.from(tbody.rows);
+    var rows = Array.from(tbody.rows), search = document.getElementById('lab-search');
+    // Lock/ban rebuilds reload the page: keep the scroll spot and table filters across it.
+    var STATE_KEY = 'lab-table-state';
+    try {
+        var saved = JSON.parse(sessionStorage.getItem(STATE_KEY) || 'null');
+        sessionStorage.removeItem(STATE_KEY);
+        if (saved && saved.path === location.pathname) {
+            pos = saved.pos; all = saved.all; search.value = saved.q || '';
+            document.getElementById('lab-sort').value = saved.sort;
+            document.querySelectorAll('#lab-pos button').forEach(function (x) { var on = x.dataset.pos === pos; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+            requestAnimationFrame(function () { window.scrollTo(0, saved.y); });
+        }
+    } catch (e) {}
+    function saveState() {
+        try { sessionStorage.setItem(STATE_KEY, JSON.stringify({ path: location.pathname, y: window.scrollY, pos: pos, all: all, q: search.value, sort: document.getElementById('lab-sort').value })); } catch (e) {}
+    }
     function render() {
         var key = document.getElementById('lab-sort').value;
         var dir = key === 'bust' ? 1 : -1;
@@ -562,7 +582,9 @@ function labOpenSim(id, btn) {
         var n = 0, match = 0;
         rows.forEach(function (r) {
             tbody.appendChild(r);
-            var ok = (pos === 'All' || r.dataset.pos === pos) && (showOut || !r.dataset.out);
+            var q = search.value.trim().toLowerCase();
+            var ok = (pos === 'All' || r.dataset.pos === pos) && (showOut || !r.dataset.out || q)
+                && (!q || r.dataset.name.indexOf(q) !== -1);
             if (ok) match++;
             r.hidden = !(ok && (all || n < 16));
             if (ok) n++;
@@ -577,6 +599,7 @@ function labOpenSim(id, btn) {
         render();
     });
     document.getElementById('lab-sort').addEventListener('change', render);
+    search.addEventListener('input', render);
     document.getElementById('lab-more').addEventListener('click', function () { all = !all; render(); });
     var so = document.getElementById('lab-show-out');
     if (so) so.addEventListener('click', function () { showOut = !showOut; so.textContent = showOut ? 'Hide them' : 'Show them'; so.setAttribute('aria-pressed', showOut ? 'true' : 'false'); render(); });
@@ -589,6 +612,7 @@ function labOpenSim(id, btn) {
         if (existing) existing.remove();
         else { var i = document.createElement('input'); i.type = 'hidden'; i.name = act; i.value = id; form.appendChild(i); }
         b.disabled = true;
+        saveState();
         form.submit();
     });
     render();

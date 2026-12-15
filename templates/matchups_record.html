@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Ouija Record — Dead Money{% endblock %}
+{% block title %}Board Record — The Bear Den{% endblock %}
 
 {% macro rec(x) -%}
 {% if x.n %}<span class="mono">{{ x.w }}–{{ x.l }}{% if x.p %}–{{ x.p }}{% endif %}</span> <span class="muted">· {{ x.pct }}% · ROI <span style="color:{{ 'var(--win)' if x.roi > 0 else 'var(--loss)' }};">{{ '%+.0f' % x.roi }}%</span></span>{% else %}<span class="muted">—</span>{% endif %}
@@ -13,9 +13,9 @@
 
 <div class="hub-greeting ob-head">
     <div>
-        <a href="{{ url_for('matchups_page') }}" class="ob-back">← The Ouija Board</a>
+        <a href="{{ url_for('matchups_page') }}" class="ob-back">← The Matchup Board</a>
         <span class="hub-kicker">NFL {{ r.season }} · {{ r.clean_weeks | length }} graded week{{ 's' if r.clean_weeks | length != 1 }} · {{ r.n_games }} games</span>
-        <h1 class="hub-title">The Séance Log</h1>
+        <h1 class="hub-title">Board Record</h1>
         <p class="ob-lede">Every past read, rebuilt as it looked at kickoff and graded against what happened. Player lines and matchups come first, since that's what the board is for. Game verdicts are last.</p>
     </div>
 </div>

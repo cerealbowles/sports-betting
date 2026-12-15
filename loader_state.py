@@ -1,4 +1,4 @@
-"""Shared state behind the Dead Money loader (templates/_loader.html,
+"""Shared state behind the The Bear Den loader (templates/_loader.html,
 static/loader.js), kept in small JSON files instead of module globals
 because gunicorn runs 3 workers (see Dockerfile): the scheduler jobs live in
 whichever worker won the leader flock, and a loader's polling requests can

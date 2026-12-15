@@ -26,7 +26,7 @@
         {% for r in rank_stats %}
         <tr>
             <td class="grade-badge-cell">
-                <span class="grade-badge" style="background:rgba(255,255,255,0.05);color:var(--text);font-size:0.72rem;width:34px;">{{ r.rank }}</span>
+                <span class="grade-badge" style="background:rgba(11,22,42,0.05);color:var(--text);font-size:0.72rem;width:34px;">{{ r.rank }}</span>
             </td>
             <td>{{ r.count }}</td>
             <td>
@@ -69,27 +69,27 @@
 {% endif %}
 
 {% if rank_comparison and rank_comparison_n > 0 %}
-<!-- ── Rank comparison: Omen vs Phantom ── -->
+<!-- ── Rank comparison: Pick vs Sharp ── -->
 <details class="score-details">
   <summary>
     <span class="sd-title">Rank Comparison</span>
-    <span class="sd-sub">Omen Score · Phantom Score</span>
-    <span class="sd-teaser">live: <strong>{{ 'Phantom' if rank_comparison_primary == 'phantom' else 'Omen' }}</strong> · n={{ rank_comparison_n }} games</span>
+    <span class="sd-sub">Pick Score · Sharp Score</span>
+    <span class="sd-teaser">live: <strong>{{ 'Sharp' if rank_comparison_primary == 'phantom' else 'Pick' }}</strong> · n={{ rank_comparison_n }} games</span>
   </summary>
   <div class="score-details-body">
-  <p style="font-size:0.70rem;color:var(--text-muted);margin:0 0 10px;">Retroactive Omen Score · Phantom Score · n={{ rank_comparison_n }} games (Phantom: n={{ rank_comparison_n_phantom }}) · <strong style="color:var(--text);">{{ sport }}</strong>'s ★ picks currently rank by <strong style="color:var(--text);">{{ 'Phantom Score' if rank_comparison_primary == 'phantom' else 'Omen Score' }}</strong></p>
+  <p style="font-size:0.70rem;color:var(--text-muted);margin:0 0 10px;">Retroactive Pick Score · Sharp Score · n={{ rank_comparison_n }} games (Sharp: n={{ rank_comparison_n_phantom }}) · <strong style="color:var(--text);">{{ sport }}</strong>'s ★ picks currently rank by <strong style="color:var(--text);">{{ 'Sharp Score' if rank_comparison_primary == 'phantom' else 'Pick Score' }}</strong></p>
   <p style="font-size:0.70rem;color:var(--text-muted);margin:0 0 14px;line-height:1.6;">
     All ranks computed retroactively from stored game data — not from stale <code>daily_rank</code>.<br>
-    <strong style="color:var(--text);">Omen Score</strong> 50% Consensus · 40% Edge · 10% Calib &nbsp;|&nbsp;
-    <strong style="color:var(--text);">Phantom Score</strong> 40% Edge · 30% Line Move · 20% Consensus · 10% Calib — line move = opening→close (CLV as fallback)
+    <strong style="color:var(--text);">Pick Score</strong> 50% Consensus · 40% Edge · 10% Calib &nbsp;|&nbsp;
+    <strong style="color:var(--text);">Sharp Score</strong> 40% Edge · 30% Line Move · 20% Consensus · 10% Calib — line move = opening→close (CLV as fallback)
   </p>
   <div class="calib-scroll">
   <table class="calib-table" style="width:100%;">
     <thead>
       <tr>
         <th rowspan="2" style="text-align:left;padding:5px 10px;vertical-align:bottom;">Bucket</th>
-        <th colspan="3" style="text-align:center;padding:4px 8px;border-bottom:1px solid var(--border);font-size:0.68rem;color:var(--orange);">Omen Score{% if rank_comparison_primary == 'omen' %} ★{% endif %}</th>
-        <th colspan="3" style="text-align:center;padding:4px 8px;border-bottom:1px solid var(--border);font-size:0.68rem;color:var(--blue);">Phantom Score{% if rank_comparison_primary == 'phantom' %} ★{% endif %}</th>
+        <th colspan="3" style="text-align:center;padding:4px 8px;border-bottom:1px solid var(--border);font-size:0.68rem;color:var(--orange);">Pick Score{% if rank_comparison_primary == 'omen' %} ★{% endif %}</th>
+        <th colspan="3" style="text-align:center;padding:4px 8px;border-bottom:1px solid var(--border);font-size:0.68rem;color:var(--blue);">Sharp Score{% if rank_comparison_primary == 'phantom' %} ★{% endif %}</th>
       </tr>
       <tr>
         <th style="padding:3px 8px;text-align:right;">n</th>
@@ -104,7 +104,7 @@
     {% for row in rank_comparison %}
     <tr style="border-bottom:1px solid var(--border);">
       <td style="padding:7px 10px;font-weight:700;font-size:0.8rem;">{{ row.label }}</td>
-      {# Omen Score #}
+      {# Pick Score #}
       <td style="padding:7px 8px;text-align:right;color:var(--text-muted);font-size:0.78rem;">{{ row.omen.n or '—' }}</td>
       <td style="padding:7px 8px;text-align:right;font-size:0.78rem;">
         {% if row.omen.wr is not none %}<span class="{{ 'calib-err-ok' if row.omen.wr >= 55 else ('calib-err-pos' if row.omen.wr >= 50 else 'calib-err-neg') }}">{{ row.omen.wr }}%</span>{% else %}—{% endif %}
@@ -112,7 +112,7 @@
       <td style="padding:7px 8px;text-align:right;font-size:0.78rem;border-right:1px solid var(--border);">
         {% if row.omen.roi is not none %}<span class="{{ 'calib-err-ok' if row.omen.roi > 0 else 'calib-err-neg' }}">{{ '+' if row.omen.roi > 0 }}{{ row.omen.roi }}%</span>{% else %}—{% endif %}
       </td>
-      {# Phantom Score #}
+      {# Sharp Score #}
       <td style="padding:7px 8px;text-align:right;color:var(--text-muted);font-size:0.78rem;">{{ row.phantom.n or '—' }}</td>
       <td style="padding:7px 8px;text-align:right;font-size:0.78rem;">
         {% if row.phantom.wr is not none %}<span class="{{ 'calib-err-ok' if row.phantom.wr >= 55 else ('calib-err-pos' if row.phantom.wr >= 50 else 'calib-err-neg') }}">{{ row.phantom.wr }}%</span>{% else %}—{% endif %}
@@ -125,7 +125,7 @@
     </tbody>
   </table>
   </div>
-  <p class="section-note">Ranks retroactively computed — not from stored daily_rank. ★ marks whichever score actually drives this sport's live recommendation order. Phantom needs a market signal; n_phantom reflects games with opening or CLV data. Sharp Score was retired 2026-10-20 — it never beat either formula in any sport's backtest.</p>
+  <p class="section-note">Ranks retroactively computed — not from stored daily_rank. ★ marks whichever score actually drives this sport's live recommendation order. Sharp needs a market signal; n_phantom reflects games with opening or CLV data. Sharp Score was retired 2026-10-20 — it never beat either formula in any sport's backtest.</p>
   </div>
 </details>
 {% endif %}
@@ -135,12 +135,12 @@
 <details class="score-details">
   <summary>
     <span class="sd-title">Firing Efficiency</span>
-    <span class="sd-sub">top-N picks/day by {{ 'Phantom Score' if rank_comparison_primary == 'phantom' else 'Omen Score' }}</span>
+    <span class="sd-sub">top-N picks/day by {{ 'Sharp Score' if rank_comparison_primary == 'phantom' else 'Pick Score' }}</span>
     <span class="sd-teaser">{{ fire_total }} games · {{ fire_days }} days</span>
   </summary>
   <div class="score-details-body">
   <p style="font-size:0.70rem;color:var(--text-muted);margin:0 0 14px;line-height:1.6;">
-    Each day's games are ranked by {{ 'Phantom Score (this sport\'s live ranking score)' if rank_comparison_primary == 'phantom' else 'Omen Score' }}. "Top N" selects only the highest-ranked bets. Profitable% = fraction of picks where ROI &gt; 0. Lift = vs All picks baseline.
+    Each day's games are ranked by {{ 'Sharp Score (this sport\'s live ranking score)' if rank_comparison_primary == 'phantom' else 'Pick Score' }}. "Top N" selects only the highest-ranked bets. Profitable% = fraction of picks where ROI &gt; 0. Lift = vs All picks baseline.
   </p>
 
   <!-- Main firing table -->
@@ -193,10 +193,10 @@
   </div>
 
 
-  <!-- ROI by Omen Score bucket: top-3 recommended vs all -->
+  <!-- ROI by Pick Score bucket: top-3 recommended vs all -->
   {% if firing_bucket_stats %}
-  <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);margin-bottom:10px;border-top:1px solid var(--border);padding-top:14px;">
-    ROI by {{ 'Phantom' if rank_comparison_primary == 'phantom' else 'Omen' }} Score Bucket — Top 3 vs All
+  <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.5px;color:var(--text-muted);margin-bottom:10px;border-top:1px solid var(--border);padding-top:14px;">
+    ROI by {{ 'Sharp' if rank_comparison_primary == 'phantom' else 'Pick' }} Score Bucket — Top 3 vs All
   </div>
   <div class="calib-scroll">
   <table class="calib-table" style="width:100%;">
@@ -239,7 +239,7 @@
   </div>
   {% endif %}
 
-  <p class="section-note">Rankings retroactively assigned using {{ 'Phantom Score' if rank_comparison_primary == 'phantom' else 'Omen Score' }} computed from stored game data. Games without odds excluded from analysis. Profitable% = fraction where pick_roi &gt; 0. Edge = model prob − vig-free market implied.</p>
+  <p class="section-note">Rankings retroactively assigned using {{ 'Sharp Score' if rank_comparison_primary == 'phantom' else 'Pick Score' }} computed from stored game data. Games without odds excluded from analysis. Profitable% = fraction where pick_roi &gt; 0. Edge = model prob − vig-free market implied.</p>
   </div>
 </details>
 {% endif %}
@@ -305,7 +305,7 @@
     <div class="score-details-body">
 
     {% if market_agree_stats %}
-    <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);margin-bottom:8px;">Market Agreement <span style="text-transform:none;font-weight:400;letter-spacing:0;">— model − opening vig-free market</span></div>
+    <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.5px;color:var(--text-muted);margin-bottom:8px;">Market Agreement <span style="text-transform:none;font-weight:400;letter-spacing:0;">— model − opening vig-free market</span></div>
     <div class="calib-scroll">
     <table class="calib-table">
         <thead>
@@ -344,7 +344,7 @@
     {% endif %}
 
     {% if closing_dist_stats %}
-    <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);margin:18px 0 8px;border-top:1px solid var(--border);padding-top:14px;">Closing Line Distance <span style="text-transform:none;font-weight:400;letter-spacing:0;">— model prob − closing vig-free market</span></div>
+    <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.5px;color:var(--text-muted);margin:18px 0 8px;border-top:1px solid var(--border);padding-top:14px;">Closing Line Distance <span style="text-transform:none;font-weight:400;letter-spacing:0;">— model prob − closing vig-free market</span></div>
     <div class="calib-scroll">
     <table class="calib-table">
         <thead>
@@ -383,7 +383,7 @@
     {% endif %}
 
     {% if movement_stats %}
-    <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);margin:18px 0 8px;border-top:1px solid var(--border);padding-top:14px;">Movement Profile <span style="text-transform:none;font-weight:400;letter-spacing:0;">— line-movement shape vs outcomes · n={{ movement_n_total }} classified</span></div>
+    <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.5px;color:var(--text-muted);margin:18px 0 8px;border-top:1px solid var(--border);padding-top:14px;">Movement Profile <span style="text-transform:none;font-weight:400;letter-spacing:0;">— line-movement shape vs outcomes · n={{ movement_n_total }} classified</span></div>
     <p style="font-size:0.70rem;color:var(--text-muted);margin:0 0 14px;line-height:1.6;">
       Pre-game moneyline movement on the model-pick side, classified from <code>odds_snapshot</code> history (capture started 2026-06-23; purging disabled).
       Each shape is split <strong style="color:var(--win);">for</strong> (line moved toward our pick) vs <strong style="color:var(--loss);">against</strong> (moved toward the opponent) — "Late Sharp against" and "Late Sharp for" are different signals and were previously lumped together, which hid the distinction that actually matters.<br>
@@ -427,7 +427,7 @@
         </tbody>
     </table>
     </div>
-    <p class="section-note">Weight column is the live, credibility-blended value each profile contributes if/when wired into the Omen Score — sits at 0.5 (neutral) until n≥5 with stored ROI.</p>
+    <p class="section-note">Weight column is the live, credibility-blended value each profile contributes if/when wired into the Pick Score — sits at 0.5 (neutral) until n≥5 with stored ROI.</p>
     {% endif %}
 
     </div>
@@ -444,7 +444,7 @@
     <div class="score-details-body">
 
     {% if dow_stats %}
-    <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);margin-bottom:8px;">Day of Week</div>
+    <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.5px;color:var(--text-muted);margin-bottom:8px;">Day of Week</div>
     <div class="calib-scroll">
     <table class="calib-table">
         <thead>
@@ -490,7 +490,7 @@
     {% endif %}
 
     {% if travel_stats %}
-    <div style="font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;color:var(--text-muted);margin:18px 0 8px;border-top:1px solid var(--border);padding-top:14px;">Away-Team Travel Distance</div>
+    <div style="font-size:0.72rem;font-weight:700;letter-spacing:0.5px;color:var(--text-muted);margin:18px 0 8px;border-top:1px solid var(--border);padding-top:14px;">Away-Team Travel Distance</div>
     <div class="calib-scroll">
     <table class="calib-table">
         <thead>

@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}{{ detail.teams.away.abbr }} @ {{ detail.teams.home.abbr }} — Sim — Dead Money{% endblock %}
+{% block title %}{{ detail.teams.away.abbr }} @ {{ detail.teams.home.abbr }} — Sim — The Bear Den{% endblock %}
 {% block head %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <style>
-.gsp { --gsp-bg:#0D0E16; --gsp-surface:#151724; --gsp-surface2:#1B1E2E; --gsp-surface3:#11131E;
-       --gsp-border:#272B3F; --gsp-text:#EEF0F6; --gsp-muted:#A3A8BF; --gsp-dim:#8C91AB;
-       --gsp-good:#8EE07A; --gsp-amber:#F5C04E; --gsp-bad:#FF7A7A;
+.gsp { --gsp-bg:#F4F4F9; --gsp-surface:#EDEEF5; --gsp-surface2:#1B1E2E; --gsp-surface3:#11131E;
+       --gsp-border:#E0E2EB; --gsp-text:#5B6FA8; --gsp-muted:#A3A8BF; --gsp-dim:#8C91AB;
+       --gsp-good:#33841F; --gsp-amber:#906B19; --gsp-bad:#DA2F2F;
        background:var(--gsp-bg); color:var(--gsp-text); font-variant-numeric:tabular-nums;
        margin:0; padding:16px; box-sizing:border-box; }
 .gsp a { color:var(--gsp-muted); text-decoration:none; }
@@ -15,30 +15,30 @@
 .gsp .gsp-rerun { height:34px; padding:0 14px; border-radius:10px; border:1px solid var(--gsp-border); background:var(--gsp-surface); color:var(--gsp-text); font-weight:600; font-size:13px; cursor:pointer; display:inline-flex; align-items:center; gap:8px; }
 .gsp .gsp-rerun:disabled { opacity:.5; cursor:default; }
 .gsp .gsp-card { background:var(--gsp-surface); border:1px solid var(--gsp-border); border-radius:18px; padding:20px; margin-bottom:16px; }
-.gsp .gsp-section-head { font-size:12px; font-weight:700; letter-spacing:.08em; color:var(--gsp-muted); text-transform:uppercase; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; }
+.gsp .gsp-section-head { font-size:12px; font-weight:700; color:var(--gsp-muted); margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; }
 .gsp .gsp-section-head .sub { font-size:12px; color:var(--gsp-dim); text-transform:none; letter-spacing:normal; font-weight:400; }
 
 .gsp .gsp-outcome-score { display:flex; align-items:baseline; justify-content:center; gap:14px; font-family:var(--font-cond); font-weight:700; }
-.gsp .gsp-outcome-score .away { color:#CFDDFF; }
-.gsp .gsp-outcome-score .home { color:#FFD3B5; }
+.gsp .gsp-outcome-score .away { color:#3A69DC; }
+.gsp .gsp-outcome-score .home { color:#B45C20; }
 .gsp .gsp-outcome-score .num { font-size:40px; }
 .gsp .gsp-outcome-score .at { font-size:20px; color:var(--gsp-dim); }
 .gsp .gsp-outcome-sub { text-align:center; color:var(--gsp-muted); font-size:13px; margin-top:4px; }
 .gsp .gsp-winpct-row { display:flex; justify-content:space-between; font-size:13px; font-weight:700; margin:16px 0 6px; }
-.gsp .gsp-winpct-row .away { color:#6E9BFF; } .gsp .gsp-winpct-row .home { color:#FF8A3D; }
+.gsp .gsp-winpct-row .away { color:#3E70DD; } .gsp .gsp-winpct-row .home { color:#B65C20; }
 .gsp .gsp-stackbar { display:flex; height:14px; border-radius:7px; overflow:hidden; background:var(--gsp-surface2); }
 .gsp .gsp-stackbar > div:nth-child(1) { background:#6E9BFF; }
 .gsp .gsp-stackbar > div:nth-child(2) { background:var(--gsp-amber); }
 .gsp .gsp-stackbar > div:nth-child(3) { background:#FF8A3D; }
-.gsp .gsp-tiewarn { margin-top:10px; padding:8px 12px; border-radius:10px; background:#352C14; color:var(--gsp-amber); font-size:12.5px; }
+.gsp .gsp-tiewarn { margin-top:10px; padding:8px 12px; border-radius:10px; background:#F5F0E5; color:var(--gsp-amber); font-size:12.5px; }
 
 .gsp .gsp-agree-table { width:100%; border-collapse:collapse; font-size:13px; margin-top:14px; }
 .gsp .gsp-agree-table th { text-align:left; font-size:11px; color:var(--gsp-dim); letter-spacing:.05em; padding:6px 8px; border-bottom:1px solid var(--gsp-border); }
 .gsp .gsp-agree-table td { padding:8px 8px; border-bottom:1px solid var(--gsp-border); vertical-align:top; }
 .gsp .gsp-agree-table td.note { color:var(--gsp-muted); font-size:12px; }
 .gsp .gsp-pill { display:inline-flex; font-size:11px; font-weight:700; letter-spacing:.05em; padding:3px 9px; border-radius:999px; }
-.gsp .gsp-pill.agree { background:#183222; color:var(--gsp-good); }
-.gsp .gsp-pill.split { background:#352C14; color:var(--gsp-amber); }
+.gsp .gsp-pill.agree { background:#E6F3EB; color:var(--gsp-good); }
+.gsp .gsp-pill.split { background:#F5F0E5; color:var(--gsp-amber); }
 
 .gsp .gsp-cols { display:flex; flex-wrap:wrap; gap:16px; align-items:flex-start; }
 .gsp .gsp-main { flex:999 1 620px; min-width:0; }
@@ -213,7 +213,7 @@
         {% if detail.margin_cover %}
         <div class="gsp-margin-legend">
           <span><i style="background:#6E9BFF"></i>{{ detail.teams.away.abbr }} covers {{ (detail.margin_cover.away_covers * 100) | round(1) }}%</span>
-          <span><i style="background:#3A3F58"></i>Push {{ (detail.margin_cover.push * 100) | round(1) }}%</span>
+          <span><i style="background:#D3D6E2"></i>Push {{ (detail.margin_cover.push * 100) | round(1) }}%</span>
           <span><i style="background:#FF8A3D"></i>{{ detail.teams.home.abbr }} covers {{ (detail.margin_cover.home_covers * 100) | round(1) }}%</span>
         </div>
         {% endif %}
@@ -257,8 +257,8 @@
 <script>
 (function () {
   var CHART_DEFAULTS = { plugins: { legend: { display: false } },
-    scales: { x: { ticks: { color: '#8C91AB' }, grid: { color: '#22263A' } },
-              y: { ticks: { color: '#8C91AB' }, grid: { color: '#22263A' } } } };
+    scales: { x: { ticks: { color: '#8C91AB' }, grid: { color: '#E2E4EE' } },
+              y: { ticks: { color: '#8C91AB' }, grid: { color: '#E2E4EE' } } } };
 
   {% if detail.margin_hist %}
   (function () {
@@ -273,11 +273,11 @@
         datasets: [{
           data: bins.map(function (b) { return b.count; }),
           backgroundColor: bins.map(function (b) {
-            if (line == null) return '#6E9BFF';
+            if (line == null) return '#3E70DD';
             var mid = (b.lo + b.hi) / 2;
             var implied = -line;  // home expected to win by -line
             if (Math.abs(mid - implied) < 2) return '#8C91AB';
-            return mid > implied ? '#FF8A3D' : '#6E9BFF';
+            return mid > implied ? '#B65C20' : '#3E70DD';
           }),
         }],
       },
@@ -308,7 +308,7 @@
       var labels = counts.map(function (_, i) { return Math.round(lo + i * binWidth); });
       new Chart(canvas, {
         type: 'bar',
-        data: { labels: labels, datasets: [{ data: counts, backgroundColor: '#6E9BFF' }] },
+        data: { labels: labels, datasets: [{ data: counts, backgroundColor: '#3E70DD' }] },
         options: Object.assign({}, CHART_DEFAULTS, { plugins: { legend: { display: false },
           title: { display: true, text: 'Simulated fantasy points', color: '#8C91AB', font: { size: 11 } } } }),
       });

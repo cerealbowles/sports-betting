@@ -1,13 +1,13 @@
 {
-  "name": "Dead Money",
-  "short_name": "Dead Money",
-  "description": "Colorado · Kelly Criterion Tracker",
+  "name": "The Bear Den",
+  "short_name": "Bear Den",
+  "description": "Fantasy, games and the model, for a Bears fan",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0D0A0E",
-  "theme_color": "#ff7a1a",
+  "background_color": "#F4F5F1",
+  "theme_color": "#0B162A",
   "icons": [
     {
       "src": "/static/icons/icon-192.png",

@@ -5465,7 +5465,7 @@ def api_test_webhook():
     return jsonify({'ok': False, 'error': 'No URL provided'})
   try:
     r = _req.post(webhook, json={'embeds': [{
-        'title':       f'✅ Dead Money · {channel} channel test',
+        'title':       f'✅ The Bear Den · {channel} channel test',
         'description': f'Alerts routed to the {channel} channel will post here.',
         'color':       0x4ade80,
     }]}, timeout=5)
@@ -10576,9 +10576,9 @@ def _check_unified_score_alerts(schedule, webhook_url: str) -> None:
         why_str = '\n'.join(f"• {b}" for b in a['why']) if a['why'] else ''
 
         if t == 'unf':
-            title = f"{'📈' if up else '📉'} Omen Score Movement · MLB"
+            title = f"{'📈' if up else '📉'} Pick Score Movement · MLB"
             desc  = (f"**{a['game']}** · Pick: **{a['pick']}**\n"
-                     f"Omen Score: {a['prev']} → **{a['curr']}** ({a['delta']:+d}) {'↑' if up else '↓'}")
+                     f"Pick Score: {a['prev']} → **{a['curr']}** ({a['delta']:+d}) {'↑' if up else '↓'}")
             if why_str:
                 desc += f"\n\n**Why:**\n{why_str}"
             color = 0x4ade80 if up else 0xf87171
@@ -10587,7 +10587,7 @@ def _check_unified_score_alerts(schedule, webhook_url: str) -> None:
             prev_str = f"{a['prev']} → " if a['prev'] is not None else ''
             title = f"🎯 High Confidence Pick · MLB"
             desc  = (f"**{a['game']}** · Pick: **{a['pick']}**\n"
-                     f"Omen Score: {prev_str}**{a['curr']}** (crossed {_UNF_HIGH_THRESHOLD})")
+                     f"Pick Score: {prev_str}**{a['curr']}** (crossed {_UNF_HIGH_THRESHOLD})")
             if why_str:
                 desc += f"\n\n**Why:**\n{why_str}"
             color = 0xfb923c  # orange

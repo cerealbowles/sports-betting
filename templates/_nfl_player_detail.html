@@ -255,7 +255,7 @@
     <p class="dfs-subhead" style="margin: -4px 0 10px;">"Long" = 10+ yard run; pass depth (short/deep) is ESPN's own play-by-play tag. Target share = this player's targets ÷ the team's total targets in the same games.</p>
     {% for scope_label, s in [('Last ' ~ (splits.recent.games if splits.recent else 0) ~ ' games', splits.recent), ('Season to date (' ~ (splits.season.games if splits.season else 0) ~ ')', splits.season)] %}
     {% if s %}
-    <div style="font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); margin: 10px 0 6px;">{{ scope_label }}</div>
+    <div style="font-size: 0.72rem; font-weight: 600; letter-spacing: 0.04em; color: var(--text-muted); margin: 10px 0 6px;">{{ scope_label }}</div>
     <div style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; font-size: 0.82rem;">
         {% if s.rushing %}
         {% set r = s.rushing %}

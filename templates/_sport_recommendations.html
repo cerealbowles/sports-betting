@@ -1,5 +1,5 @@
 {# Shared recommendations list for every sport except MLB (which has its own
-   Omen Score table). Expects `recommended` (from _edge_recommendations). #}
+   Pick Score table). Expects `recommended` (from _edge_recommendations). #}
 {% from "_rec_status.html" import rec_score, rec_chip, rec_live_script %}
 <details class="card rec-details" open style="margin-bottom:14px;">
   <summary class="rec-summary">
@@ -10,7 +10,7 @@
   {% else %}
   <table style="width:100%;border-collapse:collapse;font-size:0.78rem;margin-top:10px;">
     <thead>
-      <tr style="color:var(--text-muted);font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;border-bottom:1px solid var(--border);">
+      <tr style="color:var(--text-muted);font-size:0.68rem;font-weight:700;letter-spacing:0.4px;border-bottom:1px solid var(--border);">
         <th style="padding:5px 8px;text-align:left;">#</th>
         <th style="padding:5px 8px;text-align:left;">Pick</th>
         <th style="padding:5px 8px;text-align:left;">Matchup</th>
@@ -18,7 +18,7 @@
         <th class="rec-col-hide" style="padding:5px 8px;text-align:right;">Edge</th>
         <th class="rec-col-hide" style="padding:5px 8px;text-align:right;">EV%</th>
         {% set _sk = (recommended[0].score_kind if recommended else 'omen') %}
-        <th class="rec-col-hide" style="padding:5px 8px;text-align:center;" title="{{ 'Phantom Score — line-movement-weighted confidence, 0-100' if _sk == 'phantom' else 'Omen Score — moneyline-side confidence, 0-100' }}">{{ 'Phantom' if _sk == 'phantom' else 'Omen' }}</th>
+        <th class="rec-col-hide" style="padding:5px 8px;text-align:center;" title="{{ 'Sharp Score — line-movement-weighted confidence, 0-100' if _sk == 'phantom' else 'Pick Score — moneyline-side confidence, 0-100' }}">{{ 'Sharp' if _sk == 'phantom' else 'Pick' }}</th>
         <th style="padding:5px 8px;text-align:center;">Verdict</th>
         <th style="padding:5px 8px;"></th>
       </tr>
@@ -32,7 +32,7 @@
       <td style="padding:6px 8px;color:var(--text-muted);">{{ loop.index }}</td>
       <td style="padding:6px 8px;font-weight:800;color:var(--orange);">
         {% if r.pick_rank %}<span class="rank-badge">#{{ r.pick_rank }}</span>{% endif %}{{ r.pick_label }}
-        <span style="font-size:0.62rem;font-weight:700;color:var(--text-muted);margin-left:4px;text-transform:uppercase;">{{ r.market }}</span>
+        <span style="font-size:0.62rem;font-weight:700;color:var(--text-muted);margin-left:4px;">{{ r.market }}</span>
       </td>
       <td style="padding:6px 8px;">{{ g.away.abbrev }} @ {{ g.home.abbrev }}
         <span style="font-size:0.7rem;color:var(--text-muted);margin-left:6px;white-space:nowrap;">{{ rec_score(r.live, g.game_time_utc) }}</span>

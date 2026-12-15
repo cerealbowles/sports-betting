@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}NFL Week {{ week_ctx.week }} — Dead Money{% endblock %}
+{% block title %}NFL Week {{ week_ctx.week }} — The Bear Den{% endblock %}
 
 {% block content %}
 <div class="schedule-body">
@@ -7,7 +7,7 @@
 {% set current_sport = 'NFL' %}
 {% set active_tool = 'schedule' %}
 {% include "_sport_pills.html" %}
-<h1>NFL after dark</h1>
+<h1>NFL this week</h1>
 {% set _nfl_game_count = week_ctx.days | map(attribute='games') | map('length') | sum %}
 <p style="margin:-8px 0 16px; color:var(--text-muted);">{{ _nfl_game_count }} game{{ 's' if _nfl_game_count != 1 }}{% if recommended is defined %} · {{ recommended|length }} pick{{ 's' if recommended|length != 1 }}{% endif %}</p>
 

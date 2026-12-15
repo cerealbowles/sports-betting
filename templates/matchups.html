@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}The Ouija Board — Dead Money{% endblock %}
+{% block title %}The Matchup Board — The Bear Den{% endblock %}
 
 {% macro chip(c) -%}
 <span class="ob-chip ob-{{ c.tone }}" title="{{ c.pos }} matchup">{{ c.pos }} <span class="mono">{{ c.grade }}{% if c.pct is not none %} {{ '+' if c.pct > 0 }}{{ c.pct }}%{% endif %}</span></span>
@@ -23,7 +23,7 @@
     <div>
         <span class="ob-crumbs"><a href="{{ url_for('stats_page', sport='NFL') }}" class="ob-back">← The Almanac</a><a href="{{ url_for('matchups_record_page') }}" class="ob-back">How these reads have done →</a></span>
         <span class="hub-kicker">{{ board.day_title }} · NFL week {{ board.week }} · {{ board.games | length }} game{{ 's' if board.games | length != 1 }}{% if board.span %} · {{ board.span }}{% endif %}</span>
-        <h1 class="hub-title">The Ouija Board</h1>
+        <h1 class="hub-title">The Matchup Board</h1>
         <p class="ob-lede">Every game read three ways against the market spread: your betting model, the game simulator, and each team's point differential. When all three point the same way, that's a matchup worth a look.</p>
     </div>
     <nav class="gy-seg ob-days" aria-label="Day">

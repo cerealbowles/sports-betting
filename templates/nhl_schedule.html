@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}NHL Today — Dead Money{% endblock %}
+{% block title %}NHL Today — The Bear Den{% endblock %}
 
 {% block head %}
 <style>
@@ -16,7 +16,7 @@
     text-align: right;
 }
 .goalie-col.col-away { text-align: left; }
-.gc-label { font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); }
+.gc-label { font-size: 0.62rem; font-weight: 700; color: var(--text-muted); }
 .gc-name { font-size: 0.83rem; font-weight: 700; color: var(--text); line-height: 1.2; margin-top: 2px; }
 .gc-stats {
     font-size: 0.72rem; color: var(--text-muted); margin-top: 3px;
@@ -44,7 +44,7 @@
 
 {% set current_sport = 'NHL' %}
 {% include "_sport_pills.html" %}
-<h1>NHL after dark</h1>
+<h1>NHL tonight</h1>
 <p style="margin:-8px 0 16px; color:var(--text-muted);">{{ schedule[0].games|length if schedule else 0 }} game{{ 's' if not schedule or schedule[0].games|length != 1 }}{% if recommended is defined %} · {{ recommended|length }} pick{{ 's' if recommended|length != 1 }}{% endif %}</p>
 
 {% set nav_endpoint = 'nhl_schedule' %}

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_rec_status.html" import rec_score, rec_chip, rec_live_script %}
-{% block title %}MLB Today — Dead Money{% endblock %}
+{% block title %}MLB Today — The Bear Den{% endblock %}
 
 {% block head %}
 <style>
@@ -23,7 +23,7 @@
 .linescore th:last-child, .linescore td:last-child { border-right: none; }
 .linescore thead th { color: var(--text-muted); font-weight: 600; background: var(--bg-card-2); }
 .linescore .ls-team { text-align: left; font-weight: 700; color: var(--text); width: 44px; }
-.linescore .ls-total { font-weight: 700; color: var(--text); background: rgba(255,255,255,0.025); border-left: 1px solid var(--border); }
+.linescore .ls-total { font-weight: 700; color: var(--text); background: rgba(11,22,42,0.025); border-left: 1px solid var(--border); }
 .linescore thead .ls-total { border-left: 1px solid var(--border); }
 .linescore td { color: var(--silver); }
 .linescore .ls-active { color: var(--win); font-weight: 700; }
@@ -60,8 +60,8 @@
     padding: 2px 6px; border-radius: 4px;
     font-size: 0.66rem; font-weight: 700; line-height: 1.4;
 }
-.start-w { background: rgba(168,240,122,0.10);  color: var(--win);    border: 1px solid rgba(168,240,122,0.25); }
-.start-l { background: rgba(255,178,122,0.08);  color: var(--loss);   border: 1px solid rgba(255,178,122,0.22); }
+.start-w { background: rgba(30,138,85,0.10);  color: var(--win);    border: 1px solid rgba(30,138,85,0.25); }
+.start-l { background: rgba(200,56,3,0.08);  color: var(--loss);   border: 1px solid rgba(200,56,3,0.22); }
 .start-n { background: rgba(55,65,81,0.07);   color: var(--silver); border: 1px solid rgba(55,65,81,0.16); }
 
 .batting-row {
@@ -78,7 +78,7 @@
 .col-home .bullpen-row { justify-content: flex-end; }
 .bullpen-row b { color: var(--silver); }
 .bullpen-row .bp-label { font-weight: 700; color: var(--text-muted); font-size: 0.62rem; letter-spacing: 0.3px; }
-.bp-warn { color: #f59e0b; }
+.bp-warn { color: #94671A; }
 .bp-good { color: var(--win); }
 .bp-out  { color: var(--loss); }
 
@@ -95,10 +95,10 @@
     min-width: 1.5em; padding: 2px 4px; border-radius: 4px;
     text-align: center; white-space: nowrap; letter-spacing: 0;
 }
-.kelly-strong { background: #1d3318; color: var(--win); border: 1px solid rgba(168,240,122,0.3); }
-.kelly-value  { background: var(--purple-dim); color: var(--purple-text); border: 1px solid rgba(203,184,255,0.25); }
-.kelly-lean   { background: var(--warn-bg); color: var(--warn-text); border: 1px solid rgba(255,196,107,0.25); }
-.wind-mod    { color: #f59e0b; font-weight: 600; }
+.kelly-strong { background: #E8F3E6; color: var(--win); border: 1px solid rgba(30,138,85,0.3); }
+.kelly-value  { background: var(--purple-dim); color: var(--purple-text); border: 1px solid rgba(45,108,223,0.25); }
+.kelly-lean   { background: var(--warn-bg); color: var(--warn-text); border: 1px solid rgba(242,183,5,0.25); }
+.wind-mod    { color: #94671A; font-weight: 600; }
 .wind-strong { color: var(--loss); font-weight: 700; }
 @media (max-width: 600px) {
     .rec-col-hide { display: none; }
@@ -112,7 +112,7 @@
 
 {% set current_sport = 'MLB' %}
 {% include "_sport_pills.html" %}
-<h1>MLB after dark</h1>
+<h1>MLB tonight</h1>
 <p style="margin:-8px 0 16px; color:var(--text-muted);">{{ schedule[0].games|length if schedule else 0 }} game{{ 's' if not schedule or schedule[0].games|length != 1 }}{% if best_bets is defined %} · {{ best_bets|length }} pick{{ 's' if best_bets|length != 1 }}{% endif %}</p>
 
 {% set nav_endpoint = 'mlb_schedule' %}
@@ -135,8 +135,8 @@
   </div>
 
   <!-- Refresh progress modal -->
-  <div id="refreshModal" style="display:none;position:fixed;inset:0;background:rgba(255,255,255,0.55);z-index:1000;align-items:center;justify-content:center;">
-    <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:24px;min-width:320px;max-width:440px;width:90%;box-shadow:0 8px 32px rgba(255,255,255,0.4);">
+  <div id="refreshModal" style="display:none;position:fixed;inset:0;background:rgba(11,22,42,0.55);z-index:1000;align-items:center;justify-content:center;">
+    <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:24px;min-width:320px;max-width:440px;width:90%;box-shadow:0 8px 32px rgba(11,22,42,0.4);">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
         <h3 id="refreshModalTitle" style="margin:0;font-size:0.95rem;font-weight:700;">Refreshing…</h3>
         <button onclick="closeRefreshModal()" style="background:none;border:none;color:var(--text-muted);font-size:1.2rem;cursor:pointer;padding:2px 6px;line-height:1;">×</button>
@@ -154,7 +154,7 @@
   </div>
   <table id="rec-table" style="width:100%;border-collapse:collapse;font-size:0.78rem;">
     <thead>
-      <tr style="color:var(--text-muted);font-size:0.68rem;font-weight:700;text-transform:uppercase;letter-spacing:0.4px;border-bottom:1px solid var(--border);">
+      <tr style="color:var(--text-muted);font-size:0.68rem;font-weight:700;letter-spacing:0.4px;border-bottom:1px solid var(--border);">
         <th style="padding:5px 8px;text-align:left;">#</th>
         <th style="padding:5px 8px;text-align:left;">Matchup</th>
         <th style="padding:5px 8px;text-align:left;">Status</th>
@@ -162,7 +162,7 @@
         <th class="rec-col-hide" style="padding:5px 8px;text-align:right;">Mkt</th>
         <th class="rec-col-hide" style="padding:5px 8px;text-align:right;">Edge</th>
         {% set _sk = (best_bets[0].score_kind if best_bets else 'omen') %}
-        <th class="rec-sort-th" data-sort-key="omen" style="padding:5px 8px;text-align:center;cursor:pointer;user-select:none;" title="{{ 'Click to sort by Phantom Score' if _sk == 'phantom' else 'Click to sort by Omen Score' }}">{{ 'PH' if _sk == 'phantom' else 'OM' }}<span class="rec-sort-arrow"></span></th>
+        <th class="rec-sort-th" data-sort-key="omen" style="padding:5px 8px;text-align:center;cursor:pointer;user-select:none;" title="{{ 'Click to sort by Sharp Score' if _sk == 'phantom' else 'Click to sort by Pick Score' }}">{{ 'PH' if _sk == 'phantom' else 'OM' }}<span class="rec-sort-arrow"></span></th>
         <th class="rec-col-hide" style="padding:5px 8px;text-align:center;color:var(--text-muted);">Zone</th>
         <th class="rec-col-hide" style="padding:5px 8px;text-align:center;color:var(--text-muted);">EV%</th>
         <th class="rec-col-hide" style="padding:5px 8px;text-align:center;color:var(--text-muted);">Move</th>
@@ -186,7 +186,7 @@
         data-edge="{{ b.adj_edge }}"
         data-status="{{ b.status }}"
         data-sp-confirmed="{{ '1' if b.sp_confirmed else '0' }}"
-        style="border-bottom:1px solid var(--border);{% if b.status in ('Live', 'Final') %}opacity:0.60;{% elif unf < 30 %}opacity:0.55;{% endif %}{% if not b.sp_confirmed %}opacity:0.50;border-left:3px solid #f59e0b;background:rgba(245,158,11,0.05);{% elif b.adj_edge <= 0 %}border-left:3px solid var(--loss);background:rgba(255,178,122,0.05);{% endif %}"
+        style="border-bottom:1px solid var(--border);{% if b.status in ('Live', 'Final') %}opacity:0.60;{% elif unf < 30 %}opacity:0.55;{% endif %}{% if not b.sp_confirmed %}opacity:0.50;border-left:3px solid #F59E0B;background:rgba(242,183,5,0.05);{% elif b.adj_edge <= 0 %}border-left:3px solid var(--loss);background:rgba(200,56,3,0.05);{% endif %}"
         title="{{ 'Both starting pitchers not yet announced — sorted below confirmed games until they are' if not b.sp_confirmed else ('Negative model edge — the market is pricing this pick more heavily than the model\'s own probability supports (paying above model fair value), not necessarily favoring the other side' if b.adj_edge <= 0 else '') }}">
       <td class="rec-num" style="padding:6px 8px;color:var(--text-muted);white-space:nowrap;">{{ loop.index }}</td>
       <td style="padding:6px 8px;font-weight:600;">
@@ -196,7 +196,7 @@
           {{ b.away_abbr }} @ <span style="font-weight:800;color:var(--orange);">{{ b.home_abbr }}</span>
         {% endif %}
 
-        {% if not b.sp_confirmed %}<span style="font-size:0.62rem;font-weight:700;color:#f59e0b;margin-left:6px;vertical-align:middle;" title="Both starting pitchers not yet announced">SP TBD</span>{% endif %}
+        {% if not b.sp_confirmed %}<span style="font-size:0.62rem;font-weight:700;color:#94671A;margin-left:6px;vertical-align:middle;" title="Both starting pitchers not yet announced">SP TBD</span>{% endif %}
       </td>
       <td style="padding:6px 8px;white-space:nowrap;">
         <span style="font-size:0.72rem;color:var(--text-muted);">{{ rec_score(b.live, b.game_time_utc) }}</span>
@@ -205,7 +205,7 @@
       <td class="rec-col-hide" style="padding:6px 8px;text-align:right;color:var(--text-muted);">{{ '+' if b.amer_odds > 0 }}{{ b.amer_odds }}</td>
       <td class="rec-col-hide" style="padding:6px 8px;text-align:right;color:var(--text-muted);">{{ b.mkt_implied }}%</td>
       <td class="rec-col-hide" style="padding:6px 8px;text-align:right;font-weight:700;color:{{ 'var(--win)' if b.adj_edge > 0 else 'var(--loss)' }};">{{ '+' if b.adj_edge > 0 }}{{ b.adj_edge }}%</td>
-      <td style="padding:6px 8px;text-align:center;"><span class="kelly-verdict {{ unf_cls }}" data-omen-detail='{{ b.omen_detail | tojson if b.omen_detail else "" }}' style="min-width:28px;cursor:default;" title="Omen Score (hover for factor breakdown)">{{ unf }}</span></td>
+      <td style="padding:6px 8px;text-align:center;"><span class="kelly-verdict {{ unf_cls }}" data-omen-detail='{{ b.omen_detail | tojson if b.omen_detail else "" }}' style="min-width:28px;cursor:default;" title="Pick Score (hover for factor breakdown)">{{ unf }}</span></td>
       {# TS component columns — color-coded by component value (0–1 scale) #}
       {% set ev = td.e or 0 %}
       <td class="rec-col-hide" style="padding:6px 8px;text-align:center;font-size:0.70rem;color:{{ 'var(--win)' if ev >= 0.65 else ('var(--text)' if ev >= 0.45 else ('var(--orange)' if ev >= 0.30 else 'var(--loss)')) }};">{{ td.el or '—' }}</td>
@@ -223,7 +223,7 @@
     </tbody>
   </table>
   <div style="display:flex;flex-wrap:wrap;gap:14px;margin-top:8px;padding-top:8px;border-top:1px solid var(--border);font-size:0.68rem;color:var(--text-muted);">
-    <span style="display:flex;align-items:center;gap:5px;"><span style="display:inline-block;width:3px;height:12px;background:#f59e0b;"></span>Starting pitcher not yet confirmed</span>
+    <span style="display:flex;align-items:center;gap:5px;"><span style="display:inline-block;width:3px;height:12px;background:#F59E0B;"></span>Starting pitcher not yet confirmed</span>
     <span style="display:flex;align-items:center;gap:5px;"><span style="display:inline-block;width:3px;height:12px;background:var(--loss);"></span>Negative model edge — market pricing above model fair value</span>
   </div>
 </div>
@@ -347,7 +347,7 @@
     var ths   = table.querySelectorAll('.rec-sort-th');
     if (!tbody || !ths.length) return;
 
-    var sortKey = 'omen', sortDir = -1;  // default: Omen Score descending (matches server order)
+    var sortKey = 'omen', sortDir = -1;  // default: Pick Score descending (matches server order)
 
     function applySort() {
         var rows = Array.from(tbody.querySelectorAll('tr[data-game]'));
@@ -500,7 +500,7 @@ document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') closeRefreshModal();
 });
 
-/* ── Omen Score Radar Chart ──────────────────────────── */
+/* ── Pick Score Radar Chart ──────────────────────────── */
 (function () {
   var _tt = null;
 
@@ -535,20 +535,20 @@ document.addEventListener('keydown', function(e) {
         var p = _axisPoint(cx, cy, ring * maxR, i, N);
         return p[0].toFixed(1) + ',' + p[1].toFixed(1);
       }).join(' ');
-      svg += '<polygon points="' + pts + '" fill="none" stroke="#3a3a4a" stroke-width="' + (ring === 1 ? '1' : '0.5') + '"/>';
+      svg += '<polygon points="' + pts + '" fill="none" stroke="#DADAE2" stroke-width="' + (ring === 1 ? '1' : '0.5') + '"/>';
     });
 
     /* axis spokes */
     for (var i = 0; i < N; i++) {
       var ep = _axisPoint(cx, cy, maxR, i, N);
-      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + ep[0].toFixed(1) + '" y2="' + ep[1].toFixed(1) + '" stroke="#3a3a4a" stroke-width="0.5"/>';
+      svg += '<line x1="' + cx + '" y1="' + cy + '" x2="' + ep[0].toFixed(1) + '" y2="' + ep[1].toFixed(1) + '" stroke="#DADAE2" stroke-width="0.5"/>';
     }
 
     /* data polygon */
     var dpts = vals.map(function (v, i) {
       return _axisPoint(cx, cy, Math.max(0, Math.min(1, v || 0)) * maxR, i, N);
     });
-    svg += '<polygon points="' + dpts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + '" fill="#f97316" fill-opacity="0.22" stroke="#f97316" stroke-width="1.5"/>';
+    svg += '<polygon points="' + dpts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ') + '" fill="#f97316" fill-opacity="0.22" stroke="#B25C1F" stroke-width="1.5"/>';
 
     /* data dots */
     dpts.forEach(function (p) {
@@ -613,7 +613,7 @@ document.addEventListener('keydown', function(e) {
       if (!d || d.score === undefined) return;
       _hoverEl = el;
       var tt = _getOrCreateTooltip();
-      tt.innerHTML = '<div style="font-size:0.72rem;font-weight:700;color:#f97316;text-align:center;margin-bottom:6px;">Factor Breakdown (Omen Score: ' + d.score + ')</div>' + _svgRadar(d);
+      tt.innerHTML = '<div style="font-size:0.72rem;font-weight:700;color:#B25C1F;text-align:center;margin-bottom:6px;">Factor Breakdown (Pick Score: ' + d.score + ')</div>' + _svgRadar(d);
       tt.style.display = 'block';
       _positionTooltip(el);
     } catch (_e) {}

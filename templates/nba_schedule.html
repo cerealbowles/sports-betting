@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}NBA Today — Dead Money{% endblock %}
+{% block title %}NBA Today — The Bear Den{% endblock %}
 
 {% block content %}
 {% from "_edge_star.html" import edge_star, edge_pick %}
@@ -8,7 +8,7 @@
 {% set current_sport = 'NBA' %}
 {% set active_tool = 'schedule' %}
 {% include "_sport_pills.html" %}
-<h1>NBA after dark</h1>
+<h1>NBA tonight</h1>
 <p style="margin:-8px 0 16px; color:var(--text-muted);">{{ schedule[0].games|length if schedule else 0 }} game{{ 's' if not schedule or schedule[0].games|length != 1 }}{% if recommended is defined %} · {{ recommended|length }} pick{{ 's' if recommended|length != 1 }}{% endif %}</p>
 
 {% set nav_endpoint = 'nba_schedule' %}
