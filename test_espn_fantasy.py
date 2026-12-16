@@ -297,5 +297,99 @@ class TestMatchupAdjust(unittest.TestCase):
         self.assertEqual(players[0]['eff_proj'], 20.0)
 
 
+EARLY = NOW_MS + 2 * 3600 * 1000            # a 1:00 game two hours out
+LATE = EARLY + (3 * 60 + 25) * 60 * 1000    # the 4:25 game; its inactives land after 1:00 locks
+
+
+class TestGameTime(unittest.TestCase):
+    """Questionable starters whose news lands after other games lock."""
+
+    def players(self, *entries):
+        return {p['id']: p for p in ef.parse_roster({'roster': {'entries': list(entries)}}, SEASON, WEEK, SCHEDULE, NOW_MS)}
+
+    def call(self, ps, now=NOW_MS, lineup=None):
+        calls = ef.game_time_calls(list(ps.values()), now, lineup)
+        return calls[0] if len(calls) == 1 else calls
+
+    def test_move_to_flex_keeps_a_late_rb_able_to_cover(self):
+        ps = self.players(
+            entry(1, 3, 14.0, 4, team=31, injury='QUESTIONABLE', kickoff=LATE),   # Q WR at WR, 4:25
+            entry(2, 3, 10.0, 23, team=32, kickoff=EARLY),                       # WR in FLEX, 1:00
+            entry(3, 2, 9.0, 20, team=33, kickoff=LATE),                         # bench RB, 4:25
+            entry(4, 3, 8.0, 20, team=34, kickoff=EARLY))                        # bench WR, 1:00
+        c = self.call(ps)
+        self.assertIsNone(c['cover'])                 # at WR, only a WR could replace him, and that one's locked
+        self.assertIs(c['move'], ps[2])
+        self.assertIs(c['move_cover'], ps[3])
+        self.assertEqual(c['move_by_ms'], EARLY)
+        self.assertEqual(c['news_ms'], LATE - ef.INACTIVES_LEAD_MS)
+        self.assertEqual(c['ev'], round(0.74 * 14.0 + 0.26 * 9.0, 1))
+        self.assertIsNone(c['safer'])
+
+    def test_late_bench_player_covers_directly(self):
+        ps = self.players(
+            entry(1, 3, 14.0, 4, team=31, injury='QUESTIONABLE', kickoff=LATE),
+            entry(5, 3, 7.0, 20, team=35, kickoff=LATE))
+        c = self.call(ps)
+        self.assertIs(c['cover'], ps[5])
+        self.assertIsNone(c['via'])
+        self.assertIsNone(c['move'])
+
+    def test_late_starter_slides_over_for_a_late_rb(self):
+        ps = self.players(
+            entry(1, 3, 14.0, 4, team=31, injury='QUESTIONABLE', kickoff=LATE),   # Q WR at WR
+            entry(6, 3, 11.0, 23, team=36, kickoff=LATE),                        # late WR in FLEX
+            entry(3, 2, 9.0, 20, team=33, kickoff=LATE))                         # late RB on the bench
+        c = self.call(ps)
+        self.assertIs(c['cover'], ps[3])
+        self.assertIs(c['via'], ps[6])                # FLEX WR slides to WR, the RB takes FLEX
+
+    def test_no_backup_names_a_safer_start(self):
+        ps = self.players(
+            entry(1, 3, 13.0, 4, team=31, injury='QUESTIONABLE', kickoff=LATE),
+            entry(4, 3, 11.0, 20, team=34, kickoff=EARLY))
+        c = self.call(ps)
+        self.assertIsNone(c['cover'])
+        self.assertIsNone(c['move'])
+        self.assertEqual(c['ev'], round(0.74 * 13.0, 1))
+        self.assertIs(c['safer'], ps[4])              # 11.0 beats 0.74 x 13.0
+
+    def test_settled_locked_healthy_or_benched_players_are_skipped(self):
+        ps = self.players(
+            entry(1, 3, 14.0, 4, team=31, injury='QUESTIONABLE', kickoff=LATE),
+            entry(7, 2, 12.0, 2, team=37, kickoff=LATE))
+        self.assertEqual(self.call(ps, now=LATE - ef.INACTIVES_LEAD_MS + 1), [])   # inactives are out
+        self.assertEqual(self.call(ps, lineup={7: 2}), [])                         # best lineup benches him
+        self.assertEqual(len(ef.game_time_calls(list(ps.values()), NOW_MS)), 1)     # the healthy RB isn't a call
+
+    def test_judged_against_the_recommended_lineup(self):
+        ps = self.players(
+            entry(1, 3, 14.0, 4, team=31, injury='QUESTIONABLE', kickoff=LATE),
+            entry(5, 3, 7.0, 4, team=35, kickoff=LATE),       # starting now...
+            entry(9, 3, 9.0, 20, team=39, kickoff=LATE))      # ...but this bench WR is the better start
+        c = self.call(ps, lineup={1: 4, 9: 4})
+        self.assertIs(c['cover'], ps[5])              # not P9, who the moves already start
+        self.assertEqual(c['slot'], 4)
+
+    def test_kickoff_soon(self):
+        sched = {1: {'games': {WEEK: {'kickoff_ms': NOW_MS + 60 * 60 * 1000}}}}
+        self.assertTrue(ef._kickoff_soon(sched, WEEK, NOW_MS))
+        self.assertFalse(ef._kickoff_soon(sched, WEEK, NOW_MS - 3 * 3600 * 1000))
+        self.assertFalse(ef._kickoff_soon(sched, WEEK + 1, NOW_MS))
+
+    def test_free_agent_for_skips_waivers_and_started_games(self):
+        def fa(pid, proj, status, team):
+            return {'status': status, 'player': {
+                'id': pid, 'fullName': f'F{pid}', 'defaultPositionId': 3, 'proTeamId': team,
+                'eligibleSlots': ELIG[3], 'stats': [{'seasonId': SEASON, 'scoringPeriodId': WEEK,
+                                                     'statSourceId': 1, 'statSplitTypeId': 1, 'appliedTotal': proj}]}}
+        SCHEDULE[38] = {'abbrev': 'T38', 'games': {WEEK: {'kickoff_ms': EARLIER, 'opp': 2, 'home': True, 'game_id': '2'}}}
+        pool = [fa(81, 12.0, 'WAIVERS', 5), fa(82, 11.0, 'FREEAGENT', 38), fa(83, 9.0, 'FREEAGENT', 5)]
+        with mock.patch.object(ef, 'fetch_players', return_value=pool), \
+                mock.patch.object(ef, 'pro_schedule', return_value=SCHEDULE), \
+                mock.patch.object(ef, 'config', return_value={'cookies_for': {}}):
+            self.assertEqual(ef.free_agent_for('1', SEASON, WEEK, 23, NOW_MS)['id'], 83)
+
+
 if __name__ == '__main__':
     unittest.main()

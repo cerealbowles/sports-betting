@@ -53,6 +53,16 @@ SD_FIT = {'QB': (4.80, 0.187), 'RB': (2.70, 0.351), 'WR': (2.65, 0.416),
           'TE': (3.15, 0.332), 'K': (3.97, 0.086), 'D/ST': (4.73, 0.160)}
 COIN_FLIP = 0.55   # below this a start/sit call is a coin flip
 
+# NFL inactive lists come out 90 minutes before each kickoff; that's when a
+# questionable starter's status is settled.
+INACTIVES_LEAD_MS = 90 * 60 * 1000
+# Players listed on the final injury report who ESPN projected for 5+ the
+# week before, 2026 weeks 5-15: questionable played 51 of 69 (74%), doubtful
+# 0 of 4 (kept a little above zero: 4 is too few to say never). Every one
+# who sat had ESPN's projection zeroed before kickoff, so ESPN's status does
+# catch inactives in time to swap.
+PLAY_RATE = {'QUESTIONABLE': 0.74, 'DOUBTFUL': 0.1}
+
 _cache = {}
 _cache_lock = threading.Lock()
 _TTL = {'league': 300, 'live': 45, 'schedule': 6 * 3600, 'season': 3600}
@@ -450,6 +460,75 @@ def build_decisions(players, slot_counts):
             'starters_now': starters_now, 'starters_best': starters_best}
 
 
+def _cover(p, slot_of, starters, bench, news_ms):
+    """(backup, slider) if `p` sits: the best bench player whose game hasn't
+    started when p's news lands, taking p's slot directly (slider None) or
+    the slot of a starter who slides into p's (both still unlocked then).
+    None when nobody can."""
+    late = lambda x: x['kickoff_ms'] and x['kickoff_ms'] > news_ms and not x['locked']
+    hole = slot_of[p['id']]
+    best = None
+    for b in bench:
+        if not late(b):
+            continue
+        ways = [None] if hole in b['eligible'] else []
+        ways += [q for q in starters if q is not p and late(q) and hole in q['eligible']
+                 and slot_of[q['id']] in b['eligible']]
+        if ways and (best is None or b['eff_proj'] > best[0]['eff_proj']):
+            best = (b, ways[0])
+    return best
+
+
+def game_time_calls(players, now_ms, lineup=None):
+    """Starters listed questionable or doubtful whose status isn't settled
+    yet (it lands with the inactives, 90 minutes before their kickoff).
+    For each: who on the bench could still replace them at that point,
+    whether swapping slots with another starter now keeps a better
+    replacement open (a late-game WR in FLEX can be covered by a late RB),
+    their expected points from PLAY_RATE, and a bench player worth more
+    than that to start now instead. `lineup` = {player id: slot} to judge
+    (the recommended lineup, so a backup named here isn't one the moves
+    already start); default the current one. Slots in each call are that
+    lineup's."""
+    slot_of = lineup if lineup is not None else {p['id']: p['slot'] for p in players if p['slot'] not in BENCH_SLOTS}
+    starters = [p for p in players if p['id'] in slot_of]
+    bench = [b for b in players if b['id'] not in slot_of and b['slot'] != 21 and not b['out']]
+    calls = []
+    for p in starters:
+        rate = PLAY_RATE.get(p['injury'])
+        if rate is None or p['locked'] or not p['kickoff_ms']:
+            continue
+        news_ms = p['kickoff_ms'] - INACTIVES_LEAD_MS
+        if news_ms <= now_ms:
+            continue
+        cover = _cover(p, slot_of, starters, bench, news_ms)
+        move = None
+        for x in starters:
+            if (x is p or x['locked'] or x['out'] or slot_of[x['id']] == slot_of[p['id']]
+                    or slot_of[p['id']] not in x['eligible'] or slot_of[x['id']] not in p['eligible']):
+                continue
+            c = _cover(p, {**slot_of, p['id']: slot_of[x['id']], x['id']: slot_of[p['id']]}, starters, bench, news_ms)
+            # Worth a slot shuffle only for a clearly better fallback.
+            if c and c[0]['eff_proj'] >= (cover[0]['eff_proj'] if cover else 0.0) + 1.0 \
+                    and (move is None or c[0]['eff_proj'] > move[1][0]['eff_proj']):
+                move = (x, c)
+        fallback = move[1] if move else cover
+        ev = rate * p['eff_proj'] + (1 - rate) * (fallback[0]['eff_proj'] if fallback else 0.0)
+        alts = [b for b in bench if slot_of[p['id']] in b['eligible'] and not b['locked']]
+        alt = max(alts, key=lambda b: b['eff_proj'], default=None)
+        via = cover[1] if cover else None
+        calls.append({
+            'player': p, 'slot': slot_of[p['id']], 'rate': rate, 'news_ms': news_ms,
+            'cover': cover[0] if cover else None, 'via': via, 'via_slot': slot_of[via['id']] if via else None,
+            'move': move[0] if move else None, 'move_slot': slot_of[move[0]['id']] if move else None,
+            'move_cover': move[1][0] if move else None,
+            'move_by_ms': min(p['kickoff_ms'], move[0]['kickoff_ms']) if move else None,
+            'ev': round(ev, 1),
+            'safer': alt if alt and alt['eff_proj'] > ev else None,
+        })
+    return calls
+
+
 def _weekly(player, season, weeks, schedule):
     """{week: ESPN projection} for a player JSON, 0 on a bye week."""
     games = schedule.get(player.get('proTeamId'), {}).get('games', {})
@@ -618,7 +697,9 @@ def load_league(league_id, season, week, cfg, schedule, now_ms=None, pickups=Tru
     only needs lineups). Full results are reused for _VIEW_TTL seconds."""
     key = (league_id, season, week, pickups)
     states = game_states(season, week) if now_ms is None else {}
-    live = any(st['state'] == 'in' for st in states.values())
+    # Fresh reads while games are on, and in the run-up to a kickoff, when
+    # inactives land and a starter can be ruled out.
+    live = any(st['state'] == 'in' for st in states.values()) or (now_ms is None and _kickoff_soon(schedule, week))
     hit = _VIEW_CACHE.get(key) if now_ms is None else None
     if hit and time.time() - hit[0] < (40 if live else _VIEW_TTL):
         return hit[1]
@@ -626,6 +707,29 @@ def load_league(league_id, season, week, cfg, schedule, now_ms=None, pickups=Tru
     if now_ms is None:
         _VIEW_CACHE[key] = (time.time(), views)
     return views
+
+
+def _kickoff_soon(schedule, week, now_ms=None):
+    now_ms = now_ms or int(time.time() * 1000)
+    return any(now_ms < g['kickoff_ms'] <= now_ms + INACTIVES_LEAD_MS + 15 * 60 * 1000
+               for t in schedule.values() for w, g in t.get('games', {}).items()
+               if w == week and g.get('kickoff_ms'))
+
+
+def free_agent_for(league_id, season, week, slot, now_ms=None):
+    """The best free agent (not on waivers, so addable now) who can fill
+    `slot` this week and whose game hasn't started, or None. For alerts when
+    nobody on the bench can replace a starter who's out."""
+    cfg = config()
+    schedule = pro_schedule(season)
+    now_ms = now_ms or int(time.time() * 1000)
+    try:
+        raw = fetch_players(league_id, season, [week], cfg['cookies_for'].get(league_id), free_agents=True, period=week)
+    except LeagueError:
+        return None
+    fas = [_fa_view(e, season, week, [week], schedule, now_ms) for e in raw]
+    ok = [f for f in fas if slot in f['eligible'] and f['status'] == 'FREEAGENT' and f['eff_proj'] > 0]
+    return max(ok, key=lambda f: f['eff_proj'], default=None)
 
 
 def _load_league(league_id, season, week, cfg, schedule, now_ms, pickups, states=None, live=False):
@@ -730,6 +834,13 @@ def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week,
                'weeks': matchup_weeks,
                'win_now': cdf(now_pts - o_pts, math.hypot(now_sd, o_sd)),
                'win_best': cdf(best_pts - o_pts, math.hypot(best_sd, o_sd))}
+        # Each move on its own: the current lineup with just this swap made.
+        for s in decisions['swaps']:
+            if not s['in']:
+                continue
+            lineup = [p for p in decisions['starters_now'] if p is not s['out']] + [s['in']]
+            pts, sdv = _matchup_total(players, lineup, week, matchup_weeks, slot_counts, played.get(mine['id'], {}))
+            s['win_before'], s['win_after'] = opp['win_now'], cdf(pts - o_pts, math.hypot(sdv, o_sd))
     remaining_matchup = [w for w in matchup_weeks if w >= week]
     rec = ((mine.get('record') or {}).get('overall') or {})
     return {
@@ -738,6 +849,7 @@ def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week,
         'record': f"{rec.get('wins', 0)}-{rec.get('losses', 0)}" + (f"-{rec['ties']}" if rec.get('ties') else ''),
         'espn_url': LEAGUE_URL.format(league=league_id, team=mine['id']),
         'players': players, 'opponent': opp, **decisions,
+        'game_time': game_time_calls(players, now_ms, {r['player']['id']: r['slot'] for r in decisions['rows'] if r['player']}),
         'weeks': weeks, 'matchup_weeks': remaining_matchup,
         'pickups': score_pickups(players, fas, slot_counts, weeks, remaining_matchup),
         'available': best_available(fas, remaining_matchup),

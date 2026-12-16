@@ -10,6 +10,7 @@ load_dotenv()
 
 from urllib.parse import urlencode
 from flask import Flask, request, redirect, url_for, render_template, abort, jsonify, make_response, send_from_directory
+from markupsafe import Markup
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import inspect, text, event
 from sqlalchemy.engine import Engine
@@ -8759,6 +8760,44 @@ def _start_sit_weather(players):
     return dict(pool.map(one, games))
 
 
+def _game_time_note(c, b=lambda s: s):
+  """{'flag', 'tone', 'text', 'kind', 'act_by_ms'} for one
+  espn_fantasy.game_time_calls entry. `b` wraps player names (Discord bold,
+  <b> on the page). kind 'move' and 'risk' ask for something before
+  act_by_ms; 'covered' is information only."""
+  import espn_fantasy
+  p, slot = c['player'], espn_fantasy.SLOT_LABELS
+  when = lambda ms: datetime.fromtimestamp(ms / 1000, timezone.utc).astimezone(_ET).strftime('%a %-I:%M %p')
+  named = {x['id']: x for x in (p, c['cover'], c['via'], c['move'], c['move_cover'], c['safer']) if x}.values()
+  surnames = [x['name'].split(' ')[-1] for x in named]
+  # Last names, unless two players in the note share one.
+  last = lambda x: x['name'] if surnames.count(x['name'].split(' ')[-1]) > 1 else x['name'].split(' ')[-1]
+  who = lambda x: f"{b(x['name'])} ({x['position']}, {when(x['kickoff_ms'])})"
+  text = (f"{b(p['name'])} is {'questionable' if p['injury'] == 'QUESTIONABLE' else 'doubtful'}; "
+          f"inactives come out {when(c['news_ms'])}.")
+  if c['move']:
+    x = c['move']
+    text += (f" Before {when(c['move_by_ms'])}, put {last(p)} at {slot[c['move_slot']]} and {b(x['name'])} at "
+             f"{slot[c['slot']]}, so {who(c['move_cover'])} can still step in if {last(p)} sits.")
+    return {'flag': 'Game-time', 'tone': 'gold', 'text': text, 'kind': 'move', 'act_by_ms': c['move_by_ms']}
+  if c['cover']:
+    via = c['via']
+    text += (f" If {last(p)} sits, move {b(via['name'])} to {slot[c['slot']]} and start {who(c['cover'])} at {slot[c['via_slot']]}."
+             if via else f" If {last(p)} sits, start {who(c['cover'])}.")
+    return {'flag': 'Game-time', 'tone': 'navy', 'text': text, 'kind': 'covered', 'act_by_ms': c['news_ms']}
+  text += f" Nobody on your bench plays late enough to replace {last(p)}."
+  text += (f" Questionable players played {c['rate']:.0%} of the time this season, so {last(p)} is worth about {c['ev']:.1f} points"
+           if p['injury'] == 'QUESTIONABLE' else f" Doubtful players almost never play, so {last(p)} is worth about {c['ev']:.1f} points")
+  s = c['safer']
+  if s:
+    text += f", less than {b(s['name'])}'s {s['eff_proj']:.1f}. Starting {last(s)} is the safer play."
+    act_by = min(p['kickoff_ms'], s['kickoff_ms'] or p['kickoff_ms'])
+  else:
+    text += ", still more than anyone you could start instead. A late-game free agent on your bench would be insurance."
+    act_by = c['news_ms']
+  return {'flag': 'No backup', 'tone': 'red', 'text': text, 'kind': 'risk', 'act_by_ms': act_by}
+
+
 @app.route('/nfl/start-sit')
 def nfl_start_sit():
   """Start/sit for the user's own ESPN leagues (espn_fantasy.py): best legal
@@ -8867,6 +8906,9 @@ def nfl_start_sit():
             f"{x['matchup_adj']:+.1f} for {x['name'].split(' ')[-1]}'s F matchup" for x in hit)
         s['why'] = why + '.'
     if not lg.get('error'):
+      # Names are escaped as they're wrapped; the rest of the sentence is ours.
+      lg['game_time_notes'] = [dict(n, text=Markup(n['text'])) for n in
+                               (_game_time_note(c, lambda s: Markup('<b>%s</b>') % s) for c in lg.get('game_time', []))]
       gone = [s['out'] for s in lg['swaps'] if s['out'] and s['out']['out']]
       gain = lg['proj_best'] - lg['proj_now']
       bits = []
@@ -8874,6 +8916,9 @@ def nfl_start_sit():
         bits.append(f"{len(gone)} starter{' is' if len(gone) == 1 else 's are'} out or on bye.")
       if gain >= 0.1:
         bits.append(f"These swaps add {gain:.1f} projected points.")
+      n_gt = len(lg['game_time_notes'])
+      if n_gt:
+        bits.append(f"{n_gt} game-time decision{'s' if n_gt != 1 else ''}.")
       lg['summary'] = ' '.join(bits) or 'Every starter is the best option you have.'
       kicks = [p['kickoff'] for p in lg['starters_best'] if p.get('kickoff') and not p['locked']]
       lg['next_kick'] = min(kicks) if kicks else None
@@ -11767,11 +11812,19 @@ def _simulate_nfl_week():
 SNAPSHOT_LOOKAHEAD_HOURS = 6
 
 
+GAME_TIME_ALERT_LEAD_MS = 3 * 3600 * 1000   # game-time heads-up this long before the act-by time
+
+
 def _check_fantasy_lineups():
-  """Every 10 minutes: Discord alert when a starter in one of the user's ESPN
-  lineups (espn_fantasy.py) is out, on IR, suspended or on bye before their
-  game locks, naming the best replacement. Once per (league, week, player,
-  status), so a later status change (Q -> Out) still alerts."""
+  """Every 5 minutes: Discord alerts for the user's ESPN lineups
+  (espn_fantasy.py). (1) A starter is out, on IR, suspended or on bye
+  before their game locks: names the best bench replacement and what it
+  does to the win chance, or the best free agent when the bench can't
+  cover. Once per (league, week, player, status), so Q -> Out at the
+  inactives still alerts. (2) A questionable/doubtful starter needs
+  something done before the news lands (a slot move that keeps a late
+  backup open, or no backup at all): once per (league, week, player, kind),
+  sent within GAME_TIME_ALERT_LEAD_MS of the act-by time."""
   import espn_fantasy
   if not espn_fantasy.config()['leagues']:
     return
@@ -11779,6 +11832,7 @@ def _check_fantasy_lineups():
     with app.app_context():
       season, _ = nfl_api.get_current_week()
       week, leagues = espn_fantasy.load_all(season, pickups=False)
+      now_ms = int(time.time() * 1000)
       for lg in leagues:
         if lg.get('error'):
           continue
@@ -11789,13 +11843,29 @@ def _check_fantasy_lineups():
           why = 'on bye' if o['bye'] else {'OUT': 'ruled out', 'INJURY_RESERVE': 'on IR',
                                             'SUSPENSION': 'suspended'}.get(o['injury'], o['injury'].lower())
           desc = f"**{o['name']}** ({o['position']}, {o['team'] or 'FA'}) is {why} but in your lineup."
-          desc += (f"\nStart **{rep['name']}** ({rep['position']}, {rep['team']}, {rep['proj']} proj) instead."
-                   if rep else "\nNobody on your bench can fill that slot: check waivers.")
+          if rep:
+            desc += f"\nStart **{rep['name']}** ({rep['position']}, {rep['team']}, {rep['proj']} proj) instead."
+            if s.get('win_after') is not None:
+              desc += f"\nWin chance {s['win_before']:.0%} → {s['win_after']:.0%}."
+          else:
+            fa = espn_fantasy.free_agent_for(lg['id'], season, week, o['slot'], now_ms)
+            desc += (f"\nNobody on your bench can fill that slot. Best free agent: **{fa['name']}** "
+                     f"({fa['position']}, {fa['team']}, {fa['proj']} proj)." if fa
+                     else "\nNobody on your bench can fill that slot: check waivers.")
           _send_alert('fantasy_lineup', {'embeds': [{
               'title': f"{lg['team_name']}: lineup change needed",
               'description': desc, 'url': lg['espn_url'], 'color': 0xFF7A1A,
               'footer': {'text': f"{lg['name']} · Week {week}"}}]},
               dedupe_key=f"ffl:{lg['key']}:{season}:{week}:{o['id']}:{'BYE' if o['bye'] else o['injury']}")
+        for c in lg.get('game_time', []):
+          n = _game_time_note(c, lambda s: f'**{s}**')
+          if n['kind'] == 'covered' or not (0 < n['act_by_ms'] - now_ms <= GAME_TIME_ALERT_LEAD_MS):
+            continue
+          _send_alert('fantasy_lineup', {'embeds': [{
+              'title': f"{lg['team_name']}: game-time decision",
+              'description': n['text'], 'url': lg['espn_url'], 'color': 0xF2B33D,
+              'footer': {'text': f"{lg['name']} · Week {week}"}}]},
+              dedupe_key=f"ffl-gt:{lg['key']}:{season}:{week}:{c['player']['id']}:{n['kind']}")
   except Exception:
     app.logger.exception('fantasy lineup check failed')
 
@@ -12033,7 +12103,7 @@ def _start_cache_warmer():
                       minutes=15, id='nfl_projection_snapshot')
     # ESPN fantasy lineups: starters ruled out or on bye (no-op until leagues are configured).
     scheduler.add_job(loader_state.job('Fantasy lineup check')(_check_fantasy_lineups), 'interval',
-                      minutes=10, id='fantasy_lineup_check')
+                      minutes=5, id='fantasy_lineup_check')
     scheduler.start()
     atexit.register(lambda: scheduler.shutdown(wait=False))
 

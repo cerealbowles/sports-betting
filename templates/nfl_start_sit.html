@@ -12,16 +12,16 @@
     {%- if p.wx_chip %} · <span class="gd-tag {{ p.wx_chip[1] }}" title="{{ p.wx_text }}{% if p.rain_pts %} Rain has cost skill players about 1.3 points vs ESPN's projection; this game: {{ '%+.1f' | format(p.rain_pts) }}.{% endif %}">{{ p.wx_chip[0] }}</span>{% endif %}
     {%- if p.matchup %} · <span class="gd-grade {{ p.matchup.tone }}" title="{{ p.opp }} allows {{ '%+d' | format(p.matchup.pct | round | int) }}% {{ p.matchup.label }} vs league average ({{ p.matchup.rank_label }} fewest). {% if p.matchup_adj %}Counted: {{ '%+.1f' | format(p.matchup_adj) }} from ESPN's {{ '%.1f' | format(p.espn_proj) }}.{% else %}This grade hasn't moved {{ p.position }} results off ESPN's projection, so it doesn't change it.{% endif %}">{{ p.matchup.grade }} matchup{% if p.matchup_adj %} {{ '%+.1f' | format(p.matchup_adj) }}{% endif %}</span>{% endif %}
 {%- endmacro %}
-{# Likely range (10th-90th percentile) on a 0-40 point strip of yard lines. #}
-{% macro field(lanes) -%}
-<svg class="gd-field" viewBox="0 0 340 {{ 12 + 13 * lanes | length }}" preserveAspectRatio="none" aria-hidden="true">
-    <rect width="340" height="100%" class="turf"/>
-    {% for v in range(0, 45, 5) %}{% set x = 10 + v * 8 %}<line x1="{{ x }}" x2="{{ x }}" y1="0" y2="100%" class="{{ 'yd10' if v % 10 == 0 else 'yd5' }}"/>{% if v % 10 == 0 and v %}<text x="{{ x + 3 }}" y="{{ 8 + 13 * lanes | length }}">{{ v }}</text>{% endif %}{% endfor %}
-    {% for p, cls in lanes %}{% set y = 6 + loop.index0 * 13 %}{% set lo = [p.lo, 40] | min %}{% set hi = [p.hi, 40] | min %}
-    <rect x="{{ 10 + lo * 8 }}" y="{{ y }}" width="{{ [2, (hi - lo) * 8] | max }}" height="7" class="rng {{ cls }}"/>
-    <rect x="{{ 10 + ([p.eff_proj, 40] | min) * 8 - 1.5 }}" y="{{ y - 3 }}" width="3" height="13" class="tick"/>{% endfor %}
-</svg>
+{# Tale of the tape: one stat for both players, bars growing out from the
+   center label, the side with the edge highlighted. #}
+{% macro tape_row(label, a, b, fmt='%.1f') -%}
+{% set top = [a, b, 1] | max %}
+<div class="tr"><span class="v{{ ' edge' if a > b }}">{{ fmt | format(a) }}</span><span class="bar a"><i style="width:{{ ([a, 0] | max) / top * 100 }}%"></i></span><span class="lbl">{{ label }}</span><span class="bar b"><i style="width:{{ ([b, 0] | max) / top * 100 }}%"></i></span><span class="v{{ ' edge' if b > a }}">{{ fmt | format(b) }}</span></div>
 {%- endmacro %}
+{% macro spark(games, top) -%}
+{% for h in games %}<span class="{{ 'up' if h.proj is not none and h.actual >= h.proj else 'dn' }}" title="Week {{ h.week }}: {{ h.actual }}{% if h.proj is not none %} (ESPN had {{ h.proj }}){% endif %}"><i style="height:{{ ([h.actual, 0] | max) / top * 100 }}%"></i><b>{{ h.actual | round | int }}</b></span>{% endfor %}
+{%- endmacro %}
+{% set GRADE_RANK = {'F': 0, 'D': 1, 'C': 2, 'B-': 3, 'B': 4, 'B+': 5, 'A-': 6, 'A': 7, 'A+': 8} %}
 
 {% block content %}
 <div class="schedule-body gd">
@@ -97,24 +97,57 @@ ESPN_SWID_2={&lt;that login's SWID&gt;}</pre>
         <a href="{{ lg.espn_url }}" class="gd-espn" target="_blank" rel="noopener">Set lineup on ESPN ↗</a>
     </div>
 
-    {% if lg.swaps %}
-    <div class="gd-sec"><h2>The moves</h2><span>Chance the new starter scores more</span></div>
-    {% for s in lg.swaps %}{% set i, out = s['in'], s.out %}
-    <article class="gd-mu">
-        <div class="gd-mu-head">
-            {% if i %}<div class="side in" data-pid="{{ i.id }}"><div class="verb">Start</div><div class="num">{{ '%.1f' | format(i.eff_proj) }}</div><button type="button" class="gd-pl name">{{ i.name }}</button> {{ tags(i) }}<div class="meta">{{ i.position }} · {{ meta(i) }}</div></div>{% else %}<div class="side in"><div class="verb">Start</div><div class="name">Nobody eligible</div></div>{% endif %}
-            <div class="vs">vs</div>
-            {% if out %}<div class="side out" data-pid="{{ out.id }}"><div class="verb">Bench</div><div class="num">{{ '%.1f' | format(out.eff_proj) }}</div><button type="button" class="gd-pl name">{{ out.name }}</button> {{ tags(out) }}<div class="meta">{{ out.position }} · {{ meta(out) }}</div></div>{% endif %}
+    {% if lg.swaps or lg.game_time_notes %}
+    {% set fixes = lg.swaps | selectattr('conf', 'none') | list + lg.swaps | rejectattr('conf', 'none') | selectattr('out') | selectattr('out.out') | list %}
+    {% set calls = lg.swaps | rejectattr('conf', 'none') | rejectattr('out.out') | list %}
+    {% macro win_delta(s) -%}
+    {%- if s.win_after is defined and o and not o.started %}{% set d = ((s.win_after - s.win_before) * 100) | round | int %}
+    <div class="tape-win{{ ' up' if d > 0 }}" title="Chance you beat {{ o.name }}: {{ pct(s.win_before) }} now, {{ pct(s.win_after) }} with this move"><b>{{ '%+d' | format(d) if d else '±0' }}</b><small>win chance<br>{{ pct(s.win_before) }} → {{ pct(s.win_after) }}</small></div>
+    {%- endif %}
+    {%- endmacro %}
+    <div class="gd-sec"><h2>The moves</h2><span>{% if o and not o.started %}Win chance per move{% else %}Swaps that help{% endif %}</span></div>
+    {% for s in fixes %}{% set i, out = s['in'], s.out %}
+    <div class="fix">
+        <span class="gd-flag {{ s.tone }}"><b>{{ s.flag }}</b></span>
+        <p>{% if out %}<span data-pid="{{ out.id }}"><button type="button" class="gd-pl">{{ out.name }}</button></span> is {{ 'on bye' if out.bye else 'ruled out' if out.out else 'a weaker start' }}.{% endif %}
+           {% if i %} Start <span data-pid="{{ i.id }}"><button type="button" class="gd-pl">{{ i.name }}</button></span> <span class="fix-meta">{{ i.position }} · {{ meta(i) }}</span> <b class="fix-pts">{{ '%.1f' | format(i.eff_proj) }}</b>{% else %} {{ s.why }}{% endif %}</p>
+        {{ win_delta(s) }}
+    </div>
+    {% endfor %}
+    {% for n in lg.game_time_notes %}
+    <div class="fix {{ n.tone }}">
+        <span class="gd-flag {{ n.tone }}"><b>{{ n.flag }}</b></span>
+        <p>{{ n.text }}</p>
+    </div>
+    {% endfor %}
+    {% if calls %}<div class="tape-grid">
+    {% for s in calls %}{% set i, out = s['in'], s.out %}{% set c = (s.conf * 100) | round | int %}
+    {% set ga, gb = (i.matchup or {}).get('grade'), (out.matchup or {}).get('grade') %}
+    {% set ha = ((i.history or []) | selectattr('actual', 'ne', none) | list)[:5] | reverse | list %}
+    {% set hb = ((out.history or []) | selectattr('actual', 'ne', none) | list)[:5] | reverse | list %}
+    {% set top = [ha | map(attribute='actual') | max if ha else 0, hb | map(attribute='actual') | max if hb else 0, 10] | max %}
+    <article class="tape{{ ' flip' if s.conf < 0.55 }}">
+        <header class="tape-head">
+            <div class="tp in" data-pid="{{ i.id }}"><div class="verb">Start</div><button type="button" class="gd-pl name">{{ i.name }}</button> {{ tags(i) }}<div class="meta">{{ i.position }} · {{ meta(i) }}</div>{% if i.news %}<a class="tp-news" href="{{ i.news.url }}" target="_blank" rel="noopener">{{ i.news.headline }}</a>{% endif %}</div>
+            <div class="tp out" data-pid="{{ out.id }}"><div class="verb">Bench</div><button type="button" class="gd-pl name">{{ out.name }}</button> {{ tags(out) }}<div class="meta">{{ out.position }} · {{ meta(out) }}</div>{% if out.news %}<a class="tp-news" href="{{ out.news.url }}" target="_blank" rel="noopener">{{ out.news.headline }}</a>{% endif %}</div>
+        </header>
+        <div class="gd-h2h{{ ' flip' if s.conf < 0.55 }}" role="img" aria-label="{{ i.name }} {{ c }}% to score more than {{ out.name }}">
+            <span class="a gd-sweep" style="width:{{ c }}%"><b>{{ c }}%</b></span><span class="b" style="width:{{ 100 - c }}%"><b>{{ 100 - c }}%</b></span>
         </div>
-        {% if s.conf is not none %}{% set c = (s.conf * 100) | round | int %}
-        <div class="gd-h2h{{ ' flip' if s.conf < 0.55 }}{{ ' sure' if s.conf >= 0.995 }}" role="img" aria-label="{{ i.name }} {{ c }}% to score more than {{ out.name }}">
-            <span class="a gd-sweep" style="width:{{ c }}%"><b>{{ 'Certain' if s.conf >= 0.995 else c ~ '%' }}</b></span><span class="b" style="width:{{ 100 - c }}%"><b>{{ 100 - c }}%</b></span>
+        <div class="tape-rows">
+            {{ tape_row('Projection', i.eff_proj, out.eff_proj) }}
+            {{ tape_row('Floor', i.lo, out.lo) }}
+            {{ tape_row('Ceiling', i.hi, out.hi) }}
+            {% if ha and hb %}{{ tape_row('Last ' ~ ([ha | length, hb | length] | min) ~ ' avg', (ha | sum(attribute='actual')) / (ha | length), (hb | sum(attribute='actual')) / (hb | length)) }}{% endif %}
+            {% if ha or hb %}<div class="tr form"><span class="spark a">{{ spark(ha, top) }}</span><span class="lbl">Recent games</span><span class="spark b">{{ spark(hb, top) }}</span></div>{% endif %}
+            {% if ga and gb %}<div class="tr grades"><span class="g a"><span class="gd-grade {{ i.matchup.tone }}{{ ' edge' if GRADE_RANK[ga] > GRADE_RANK[gb] }}" title="{{ i.matchup.label }}: {{ i.opp }} allows {{ '%+d' | format(i.matchup.pct | round | int) }}% vs league average">{{ ga }}</span></span><span class="lbl">Matchup</span><span class="g b"><span class="gd-grade {{ out.matchup.tone }}" title="{{ out.matchup.label }}: {{ out.opp }} allows {{ '%+d' | format(out.matchup.pct | round | int) }}% vs league average">{{ gb }}</span></span></div>{% endif %}
         </div>
-        {% if i and out and not out.out %}{{ field([(i, 'flip' if s.conf < 0.55 else 'in'), (out, 'out')]) }}{% endif %}
-        {% endif %}
-        <p class="gd-why"><span class="gd-flag {{ s.tone }}"><b>{{ s.flag }}</b></span>{{ s.why }}</p>
+        <footer class="tape-foot"><p class="gd-why"><span class="gd-flag {{ s.tone }}"><b>{{ s.flag }}</b></span>{{ s.why }}</p>{{ win_delta(s) }}</footer>
     </article>
     {% endfor %}
+    </div>
+    <p class="mu-key">Floor and ceiling: the likely range (10th to 90th percentile). Recent games: green when the player beat ESPN's projection. Matchup grades other than F are context only.</p>
+    {% endif %}
     {% endif %}
 
     <div class="gd-sec"><h2>{{ 'Your lineup' if o and o.started else 'Best lineup' }}</h2><span>{{ 'Points · projected' if o and o.started else 'Projected points' }}</span></div>
