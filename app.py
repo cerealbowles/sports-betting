@@ -4487,11 +4487,22 @@ def _schedule_matchups(schedule, sport=None):
   elsewhere). `game_id`/`game_pk` link straight to that sport's game-center
   page, same path each sport's own card uses."""
   out = []
+  live_states = None
   for day in (schedule or []):
     for g in day.get('games', []):
       away = g.get('away') or {}
       home = g.get('home') or {}
       odds = g.get('odds') or {}
+      clock = g.get('inning_info') or g.get('live_clock') or (g.get('live_state') or {}).get('clock_text') or ''
+      if not clock and g.get('status') == 'Live' and sport in _LIVE_STATE_FNS:
+        # NBA/WNBA/CBB schedule data has no clock; their live-score lookup
+        # (2-minute cache, keyed like game_key) does.
+        if live_states is None:
+          try:
+            live_states = _LIVE_STATE_FNS[sport]() or {}
+          except Exception:
+            live_states = {}
+        clock = ((live_states.get(g.get('game_key')) or {}).get('live_state') or {}).get('clock_text') or ''
       venue = g.get('venue') or ''
       if isinstance(venue, dict):
         venue = venue.get('name', '')
@@ -4508,7 +4519,7 @@ def _schedule_matchups(schedule, sport=None):
           'status':        g.get('status', ''),
           'away_score':    _int_score(away.get('score')),
           'home_score':    _int_score(home.get('score')),
-          'live_clock':    g.get('inning_info') or g.get('live_clock') or '',
+          'live_clock':    _short_clock(clock),
           'bases':         g.get('bases'),
           'href':          (f"/{sport.lower()}/game/{game_id}" if (sport and game_id) else ''),
           'game_id':       game_id,
@@ -4585,6 +4596,35 @@ def _hub_linescore(ls):
 
 
 
+
+
+_LIVE_STATE_FNS = {'NBA': nba_api.get_live_game_states, 'WNBA': wnba_api.get_live_game_states,
+                   'CBB': cbb_api.get_live_game_states}
+_CLOCK_UNIT = {'quarter': 'Q', 'period': 'P', 'half': 'H'}
+
+
+def _short_clock(text):
+  """ESPN's '5:21 - 2nd Quarter' / '12:34 - 1st Half' / 'End of 1st Quarter'
+  -> 'Q2 · 5:21' / '1H · 12:34' / 'End Q1', to match hockey's 'P1 · 19:35'.
+  Anything it doesn't recognize (MLB innings, 'Halftime') passes through."""
+  t = (text or '').strip()
+  if not t:
+    return ''
+  if t.lower() in ('halftime', 'half'):
+    return 'Half'
+  m = re.match(r'^(?:(\d+:\d+(?:\.\d)?)\s*-\s*)?(end of\s+)?(\d)(?:st|nd|rd|th)(?:\s+(quarter|half|period))?$', t, re.I)
+  if m:
+    clock, end, n, unit = m.group(1), m.group(2), m.group(3), (m.group(4) or 'quarter').lower()
+    label = f'{n}H' if unit == 'half' else f'{_CLOCK_UNIT[unit]}{n}'
+    if end:
+      return f'End {label}'
+    return f'{label} · {clock}' if clock else label
+  m = re.match(r'^(?:(\d+:\d+(?:\.\d)?)\s*-\s*)?(end of\s+)?(\d*)\s*OT$', t, re.I)
+  if m:
+    clock, end, n = m.group(1), m.group(2), m.group(3)
+    label = f'{n}OT' if n and n != '1' else 'OT'
+    return f'End {label}' if end else (f'{label} · {clock}' if clock else label)
+  return t
 
 
 def _hub_sport_data(sport, icon, href, today_str, live=False):
