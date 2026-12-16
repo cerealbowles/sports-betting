@@ -9,7 +9,8 @@
 {% macro meta(p) -%}
     {{ p.team or 'FA' }}{% if p.opp %} {{ 'vs' if p.home else 'at' }} {{ p.opp }}{% endif %}
     {%- if p.kickoff %}, {{ p.kickoff.strftime('%a %-I:%M') }}{% endif %}
-    {%- if p.matchup %} · <span class="gd-grade {{ p.matchup.tone }}" title="{{ p.opp }} allows {{ '%+d' | format(p.matchup.pct | round | int) }}% {{ p.matchup.label }} vs league average ({{ p.matchup.rank_label }} fewest). Context only: ESPN's projection already accounts for the matchup.">{{ p.matchup.grade }} matchup</span>{% endif %}
+    {%- if p.wx_chip %} · <span class="gd-tag {{ p.wx_chip[1] }}" title="{{ p.wx_text }}{% if p.rain_pts %} Rain has cost skill players about 1.3 points vs ESPN's projection; this game: {{ '%+.1f' | format(p.rain_pts) }}.{% endif %}">{{ p.wx_chip[0] }}</span>{% endif %}
+    {%- if p.matchup %} · <span class="gd-grade {{ p.matchup.tone }}" title="{{ p.opp }} allows {{ '%+d' | format(p.matchup.pct | round | int) }}% {{ p.matchup.label }} vs league average ({{ p.matchup.rank_label }} fewest). {% if p.matchup_adj %}Counted: {{ '%+.1f' | format(p.matchup_adj) }} from ESPN's {{ '%.1f' | format(p.espn_proj) }}.{% else %}This grade hasn't moved {{ p.position }} results off ESPN's projection, so it doesn't change it.{% endif %}">{{ p.matchup.grade }} matchup{% if p.matchup_adj %} {{ '%+.1f' | format(p.matchup_adj) }}{% endif %}</span>{% endif %}
 {%- endmacro %}
 {# Likely range (10th-90th percentile) on a 0-40 point strip of yard lines. #}
 {% macro field(lanes) -%}
@@ -230,6 +231,7 @@ ESPN_SWID_2={&lt;that login's SWID&gt;}</pre>
            + '<h2>' + esc(c.name) + '</h2>'
            + (c.injury ? '<span class="gd-tag ' + (c.out ? 'red' : 'gold') + '">' + esc(c.injury) + '</span> ' : '') + (c.bye ? '<span class="gd-tag red">Bye</span>' : '') + '</div>'
            + '<div class="pc-proj"><span class="big">' + (c.actual != null ? esc(c.actual) : esc(c.proj)) + '</span><span>' + (c.actual != null ? esc(c.game) : 'projected · likely ' + esc(c.lo) + '–' + esc(c.hi)) + '</span></div></div>';
+        if (c.weather) h += '<p class="pc-mu">' + esc(c.weather) + (c.rain_pts ? ' Rain has cost skill players about 1.3 points vs ESPN\'s projection; here that\'s ' + (c.rain_pts > 0 ? '+' : '') + c.rain_pts.toFixed(1) + '.' : '') + '</p>';
         if (c.matchup) h += '<p class="pc-mu"><span class="gd-grade ' + esc(c.matchup.tone) + '">' + esc(c.matchup.grade) + ' matchup</span> ' + esc(c.matchup.text) + '</p>';
         if (c.owned != null) h += '<p class="pc-own">' + esc(Math.round(c.owned)) + '% rostered in ESPN leagues' + (c.owned_change ? ' (' + (c.owned_change > 0 ? '+' : '') + esc(c.owned_change.toFixed(1)) + ' this week)' : '') + '</p>';
         if (c.history.length) h += '<h3>Last ' + c.history.length + ' games</h3><div class="pc-bars">' + bars(c.history.map(function (g) { return {label: 'Wk ' + g.week, v: g.actual, p: g.proj, cls: g.actual != null && g.proj != null && g.actual >= g.proj ? 'up' : 'dn'}; })) + '</div><p class="pc-key">Bar: points scored. Tick: ESPN projection.</p>';

@@ -274,6 +274,28 @@ def _week_points(player, season, week, source):
     return None
 
 
+# (season, position, opponent pro-team id) -> (points to add to ESPN's
+# projection, label) or None. Registered by app.py (matchup grades live
+# there, built from the stats warehouse); None means no adjustment, so this
+# module still works on its own.
+_matchup_adjuster = None
+
+
+def set_matchup_adjuster(fn):
+    global _matchup_adjuster
+    _matchup_adjuster = fn
+
+
+def _matchup_adj(season, position, opp_id):
+    if not _matchup_adjuster or opp_id is None:
+        return None
+    try:
+        return _matchup_adjuster(season, position, opp_id)
+    except Exception as e:      # a grading hiccup must never break the lineup
+        print(f'[espn-fantasy] matchup adjust failed: {e}', flush=True)
+        return None
+
+
 def parse_roster(team, season, week, schedule, now_ms):
     players = []
     for e in (team.get('roster') or {}).get('entries', []):
@@ -307,6 +329,13 @@ def parse_roster(team, season, week, schedule, now_ms):
             'owned': (p.get('ownership') or {}).get('percentOwned'),
             'owned_change': (p.get('ownership') or {}).get('percentChange'),
         })
+    for p in players:
+        adj = None if p['out'] or not p['eff_proj'] else _matchup_adj(season, p['position'], p['opp_id'])
+        p['espn_proj'] = p['proj']
+        p['matchup_adj'] = adj[0] if adj else 0.0
+        if adj:
+            p['eff_proj'] = max(0.0, p['eff_proj'] + adj[0])
+            p['proj'] = round(p['eff_proj'], 1)
     for p in players:
         # Likely range, 10th-90th percentile of the same normal beat_prob uses.
         spread = 1.2816 * sd(p) if not p['out'] else 0.0
@@ -475,6 +504,10 @@ def _fa_view(e, season, week, weeks, schedule, now_ms):
     kickoff = game.get('kickoff_ms') if game else None
     if kickoff and kickoff <= now_ms:
         weekly[week] = 0.0          # this week's game already started: no help now
+    espn_proj = weekly[week]
+    adj = _matchup_adj(season, POSITIONS.get(p.get('defaultPositionId')), game.get('opp')) if weekly[week] and game else None
+    if adj:
+        weekly[week] = max(0.0, weekly[week] + adj[0])
     own = p.get('ownership') or {}
     wpd = e.get('waiverProcessDate')
     history = _history(p, season, week, schedule)
@@ -486,6 +519,7 @@ def _fa_view(e, season, week, weeks, schedule, now_ms):
         'opp': schedule.get(game.get('opp'), {}).get('abbrev') if game else None, 'opp_id': game.get('opp') if game else None,
         'home': game.get('home') if game else None, 'kickoff_ms': kickoff,
         'weekly': weekly, 'proj': round(weekly[week], 1), 'eff_proj': weekly[week],
+        'espn_proj': round(espn_proj, 1), 'matchup_adj': adj[0] if adj else 0.0,
         'status': (e.get('status') or 'FREEAGENT').upper(),
         'waiver_ms': wpd if (e.get('status') or '').upper() == 'WAIVERS' else None,
         'owned': own.get('percentOwned'), 'owned_change': own.get('percentChange'),

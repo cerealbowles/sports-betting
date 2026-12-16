@@ -263,5 +263,39 @@ class TestEspnFantasy(unittest.TestCase):
         self.assertEqual(ef.espn_id('DST_12'), -16012)
 
 
+class TestMatchupAdjust(unittest.TestCase):
+    def tearDown(self):
+        ef.set_matchup_adjuster(None)
+
+    def test_adjusts_this_weeks_projection_only_for_graded_players(self):
+        calls = []
+        def adj(season, pos, opp):
+            calls.append((pos, opp))
+            return (-2.0, 'F') if pos == 'QB' else None
+        ef.set_matchup_adjuster(adj)
+        players = {p['id']: p for p in ef.parse_roster({'roster': {'entries': roster()}}, SEASON, WEEK, SCHEDULE, NOW_MS)}
+        qb = players[1]
+        self.assertEqual((qb['espn_proj'], qb['proj'], qb['eff_proj'], qb['matchup_adj']), (20.0, 18.0, 18.0, -2.0))
+        self.assertEqual(players[2]['eff_proj'], 15.0)
+        self.assertEqual(players[2]['matchup_adj'], 0.0)
+        # out and bye players are never graded
+        self.assertNotIn(('WR', 14), calls)          # P12 (OUT) plays team 14
+        self.assertNotIn(('WR', None), calls)        # P7 is on bye
+        self.assertEqual(players[12]['eff_proj'], 0.0)
+        self.assertEqual(players[7]['eff_proj'], 0.0)
+
+    def test_free_agent_gets_the_same_adjustment(self):
+        ef.set_matchup_adjuster(lambda season, pos, opp: (-0.9, 'F') if pos == 'WR' else None)
+        f = TestEspnFantasy.fa(None, 50, 3, {WEEK: 10.0})
+        self.assertEqual((f['espn_proj'], f['eff_proj'], f['matchup_adj']), (10.0, 9.1, -0.9))
+
+    def test_a_failing_adjuster_leaves_espn_projection(self):
+        def boom(*a):
+            raise RuntimeError('db down')
+        ef.set_matchup_adjuster(boom)
+        players = ef.parse_roster({'roster': {'entries': roster()}}, SEASON, WEEK, SCHEDULE, NOW_MS)
+        self.assertEqual(players[0]['eff_proj'], 20.0)
+
+
 if __name__ == '__main__':
     unittest.main()

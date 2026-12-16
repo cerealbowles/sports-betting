@@ -40,6 +40,11 @@ FANTASY_FLOOR_PCT = 10
 FANTASY_CEILING_PCT = 90
 CORR_MIN_ABS_R = 0.3
 CORR_MAX_PAIRS = 8
+# A player who scores in only a few runs (a WR5 touching the ball in ~15%)
+# gives Pearson r a couple dozen nonzero points to work with — at 150 runs
+# that read +0.35 for a cross-team pair that's -0.02 over 1,000 runs. Only
+# pair players who score in at least this share of runs.
+CORR_MIN_ACTIVE_SHARE = 0.5
 
 
 def _agreement_rows(detail, summary, margins):
@@ -117,9 +122,14 @@ def _player_rows(rows, team_abbr):
     return out
 
 
-def _correlations(players):
+def _correlations(players, n_sims):
     """Top |r| pairs across each pair of players' own fantasy-point sim
-    draws (see module docstring for why this isn't per-stat-category)."""
+    draws (see module docstring for why this isn't per-stat-category).
+    Only players with a draw for every run are paired: rows simulated
+    before nfl_game_simulator recorded zero-touch runs hold just the
+    touched runs, so their index i isn't the same simulated game."""
+    players = [p for p in players if len(p['sim_draws'] or []) == n_sims
+               and sum(1 for v in p['sim_draws'] if v) >= CORR_MIN_ACTIVE_SHARE * n_sims]
     pairs = []
     for i in range(len(players)):
         for j in range(i + 1, len(players)):
@@ -185,7 +195,7 @@ def build_sim_detail(game_id):
         },
         'agreement': _agreement_rows(detail, summary, margins),
         'players': {'away': away_players, 'home': home_players},
-        'correlations': _correlations(away_players + home_players),
+        'correlations': _correlations(away_players + home_players, summary['n_sims']),
         'margin_hist': sm.histogram(margins, MARGIN_BIN_WIDTH, *MARGIN_RANGE) if margins else [],
         'margin_cover': (sm.cover_prob_empirical(margins, detail['draftkings']['spread']['home']['line'])
                           if margins and detail['draftkings']['spread']['home']['line'] is not None else None),

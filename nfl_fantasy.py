@@ -702,13 +702,20 @@ def evaluate_lineup_distribution(lineup, season, week):
     resulting lineup-total distribution, or None if nothing in the
     lineup has real simulated draws (nothing to combine)."""
     by_player = _sim_rows_by_player(season, week)
+    # A game's run count is its longest draw list (the QB's, who's credited
+    # every run). A shorter list is a pre-fix row holding only the runs the
+    # player touched the ball, so its index i isn't the same simulated game:
+    # it falls back to a constant like a player with no draws.
+    runs_by_game = defaultdict(int)
+    for row in by_player.values():
+        runs_by_game[row['game_id']] = max(runs_by_game[row['game_id']], len(row.get('sim') or []))
 
     by_game = defaultdict(list)
     constant = 0.0
     for p in lineup:
         row = by_player.get(p['id'])
         mult = p.get('mult', 1.0)  # single-game MVP counts 1.5x
-        if row is None or not row.get('sim'):
+        if row is None or not row.get('sim') or len(row['sim']) < runs_by_game[row['game_id']]:
             constant += p['projection'] * mult
             continue
         by_game[row['game_id']].append([v * mult for v in row['sim']] if mult != 1.0 else row['sim'])

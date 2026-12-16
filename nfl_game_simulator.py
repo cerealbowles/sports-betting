@@ -814,6 +814,16 @@ def _team_grades(team_id, before_date=None):
     return pm.compute_offense_grade(off_games), pm.compute_defense_grade(def_games)
 
 
+def _creditable_players(usage_shares):
+    """Every player attribute_plays_to_players() can credit for one side:
+    the QB plus everyone holding a rush or receiving share."""
+    ids = set((usage_shares.get('rush_shares') or {}).keys())
+    ids.update((usage_shares.get('rec_shares') or {}).keys())
+    if usage_shares.get('qb_id') is not None:
+        ids.add(usage_shares['qb_id'])
+    return ids
+
+
 def simulate_matchup(home_team_id, away_team_id, n=DEFAULT_SIM_DRAWS, before_date=None, window_games=5,
                       seasons=None, drives_per_team=10, rng=None, pools=None):
     """Top-level entry point: runs `n` full, independent game simulations
@@ -910,6 +920,16 @@ def simulate_matchup(home_team_id, away_team_id, n=DEFAULT_SIM_DRAWS, before_dat
                 for group in categories.values():
                     for field, value in group.items():
                         stat_draws[side][player_id][field].append(value)
+            # Every player who COULD be credited gets a value for every run,
+            # 0 when he didn't touch the ball, so draw index i is the same
+            # simulated game for every player. Recording only touched runs
+            # (the old behavior) misaligned every pairing reader — the sim
+            # page's correlations, DFS stacks, lineup distributions — and
+            # inflated a backup's range by dropping his zero games. Box-score
+            # stat_draws keep the touched-only convention (see above).
+            for player_id in _creditable_players(shares):
+                if player_id not in player_cats:
+                    draws[side][player_id].append(0.0)
         margins.append(side_score['home'] - side_score['away'])
         if side_score['home'] > side_score['away']:
             home_wins += 1

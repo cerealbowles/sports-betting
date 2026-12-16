@@ -56,7 +56,9 @@ import cbb_api
 import cbb_model
 import cbb_game_detail
 import injuries_api
+import espn_fantasy
 import market_anchor
+import nfl_weather
 import market_edge_calibration
 import spread_proxy
 import spread_model
@@ -8476,7 +8478,9 @@ def nfl_lineup():
   for q in (p for p in usable if p['position'] == 'QB' and p['id'] in draws_by_id):
     for w in (p for p in usable if p['position'] in ('WR', 'TE') and p['team'] == q['team'] and p['id'] in draws_by_id):
       a, b = draws_by_id[q['id']], draws_by_id[w['id']]
-      n = min(len(a), len(b))
+      if len(a) != len(b):
+        continue  # pre-fix row holding only touched runs: index i isn't the same game
+      n = len(a)
       tot = sorted(a[i] + b[i] for i in range(n))
       w_boom = nfl_fantasy.BOOM_BUST_THRESHOLDS[w['position']][0]
       stacks.append({'team': q['team'], 'opp': q.get('opponent'), 'qb': q['name'], 'wr': w['name'],
@@ -8740,6 +8744,21 @@ def _start_sit_call(conf):
   return 'Coin flip', 'warn'
 
 
+def _start_sit_weather(players):
+  """{(home abbr, kickoff_ms): kickoff weather} for every game these
+  players are in (nfl_weather.game_weather), one forecast per stadium,
+  fetched in parallel on a cold cache."""
+  games = {(p.get('team') if p.get('home') else p.get('opp'), p.get('kickoff_ms'))
+           for p in players if p.get('kickoff_ms') and p.get('opp') and not p.get('bye')}
+  games = [g for g in games if g[0]]
+  if not games:
+    return {}
+  def one(g):
+    return g, nfl_weather.game_weather(g[0], datetime.fromtimestamp(g[1] / 1000, timezone.utc))
+  with ThreadPoolExecutor(max_workers=8) as pool:
+    return dict(pool.map(one, games))
+
+
 @app.route('/nfl/start-sit')
 def nfl_start_sit():
   """Start/sit for the user's own ESPN leagues (espn_fantasy.py): best legal
@@ -8778,8 +8797,14 @@ def nfl_start_sit():
       last = (n.player_name or '').replace(' Jr.', '').replace(' III', '').replace(' II', '').split(' ')[-1]
       if last and last.lower() in (n.headline or '').lower() and len(news[n.player_id]) < 3:
         news[n.player_id].append(n)
+  wx_by_game = _start_sit_weather(players)
   cards = {}
   for p in players:
+    wx = wx_by_game.get((p.get('team') if p.get('home') else p.get('opp'), p.get('kickoff_ms')))
+    p['wx'] = wx
+    p['wx_chip'] = nfl_weather.label(wx) if wx and not wx.get('dome') else None
+    p['rain_pts'] = nfl_weather.rain_points(p['position'], wx) if wx and not wx.get('dome') else 0.0
+    p['wx_text'] = 'Indoors.' if wx and wx.get('dome') else nfl_weather.describe(wx)
     p['matchup'] = (_nfl_build_matchup_card(profile, str(p['opp_id']), p['position'])
                     if p['opp_id'] and p['position'] in ('QB', 'RB', 'WR', 'TE') else None)
     p['news_all'] = news.get(str(p['id']), [])
@@ -8793,13 +8818,19 @@ def nfl_start_sit():
       'kickoff': p['kickoff'].strftime('%a %-I:%M %p') if p['kickoff'] else None,
       'injury': p.get('injury_label'), 'out': p.get('out'), 'bye': p.get('bye'),
       'proj': round(p['eff_proj'], 1), 'lo': p.get('lo'), 'hi': p.get('hi'),
+      'espn_proj': p.get('espn_proj'), 'matchup_adj': p.get('matchup_adj') or None,
       'game': p.get('game_label') if p.get('game_state') in ('in', 'post') else None,
       'actual': p.get('actual') if p.get('game_state') in ('in', 'post') else None,
       'weekly': [[w, round(v, 1)] for w, v in sorted((p.get('weekly') or {}).items())],
       'history': p.get('history') or [],
       'owned': p.get('owned'), 'owned_change': p.get('owned_change'),
+      'weather': p['wx_text'],
+      'rain_pts': p['rain_pts'] or None,
       'matchup': ({'grade': m['grade'], 'tone': m['tone'],
-                   'text': f"{p.get('opp')} allows {m['pct']:+.0f}% {m['label']} vs league average ({m['rank_label']} fewest)"}
+                   'text': f"{p.get('opp')} allows {m['pct']:+.0f}% {m['label']} vs league average ({m['rank_label']} fewest). "
+                           + (f"F matchups have cost {p['position']}s points ESPN doesn't see, so this projection is "
+                              f"{p['matchup_adj']:+.1f} from ESPN's {p['espn_proj']:.1f}."
+                              if p.get('matchup_adj') else f"This grade hasn't moved {p['position']} results off ESPN's projection, so it doesn't change it.")}
                   if m else None),
       'news': [{'headline': n.headline, 'url': n.url, 'when': n.published_at.strftime('%a %b %-d') if n.published_at else ''}
                for n in p['news_all']],
@@ -8817,12 +8848,23 @@ def nfl_start_sit():
         s['flag'], s['tone'], s['why'] = 'Bench', 'navy', 'Nobody on your bench can fill this slot: check waivers.'
       elif s['conf'] is not None and s['conf'] < 0.55:
         s['flag'], s['tone'], s['why'] = 'Coin flip', 'gold', 'Nearly identical ranges. Either choice is fine.'
+        # Rain is the one game factor ESPN's projection misses (nfl_weather.py):
+        # it breaks a tie, it never overrides a real projection gap.
+        if o and (i.get('rain_pts') or 0) - (o.get('rain_pts') or 0) <= -0.5:
+          s['flag'], s['why'] = 'Coin flip, rain', (f"Nearly identical ranges, but {i['name'].split(' ')[-1]}'s game has rain "
+                                                     f"in the forecast (about {i['rain_pts']:+.1f} pts), so keeping {o['name']} is the slight lean.")
+        elif o and (o.get('rain_pts') or 0) - (i.get('rain_pts') or 0) <= -0.5:
+          s['why'] = (f"Nearly identical ranges, and {o['name'].split(' ')[-1]}'s game has rain in the forecast "
+                      f"(about {o['rain_pts']:+.1f} pts), which tips it to {i['name']}.")
       else:
         s['flag'], s['tone'] = ('Clear call', 'navy') if (s['conf'] or 0) >= 0.75 else ('Lean', 'navy')
         why = f"{i['name']} projects {s['gain']:.1f} more points"
-        if i.get('matchup') and o and o.get('matchup'):
-          g = i['matchup']['grade']
-          why += f" with {'an' if g[0] in 'AF' else 'a'} {g} matchup to {o['name'].split(' ')[-1]}'s {o['matchup']['grade']}"
+        # Only an F grade for a QB/WR has moved real results off ESPN's
+        # projection (NFL_MATCHUP_ADJ), so only that gets cited as a reason.
+        hit = [x for x in (i, o) if x and x.get('matchup_adj')]
+        if hit:
+          why += ', counting ' + ' and '.join(
+            f"{x['matchup_adj']:+.1f} for {x['name'].split(' ')[-1]}'s F matchup" for x in hit)
         s['why'] = why + '.'
     if not lg.get('error'):
       gone = [s['out'] for s in lg['swaps'] if s['out'] and s['out']['out']]
@@ -9454,6 +9496,30 @@ def _nfl_build_matchup_card(profile, team_id, position):
     'scale_pos': _nfl_scale_pos(m['pct']), 'is_dst': position == 'DST',
     'rank_label': f'{rank}{suffix}', 'sample_games': profile.get(team_id, {}).get('games'),
   }
+
+
+# Points added to ESPN's weekly projection for a matchup grade. 2026-12-16
+# backtest (full PPR, wks 1-14, grades rebuilt from games before each
+# matchup): A-D grades land on ESPN's projection (adjusting for them flipped
+# calls at a coin-flip 50-51% out of sample), but F grades ran under it,
+# QB -3.4 and WR -1.4 raw (clustered by defense-week, both season halves);
+# RB/TE F showed nothing. Fit on weeks 1-7 or 1-9 and tested on the rest,
+# the F QB/WR adjustment improved MAE and pick-right, with 54-59% of the
+# calls it flipped going its way. Values are the full-season fit shrunk by
+# sample size (n / (n + 50)). Refit as the season grows.
+NFL_MATCHUP_ADJ = {('QB', 'F'): -1.7, ('WR', 'F'): -0.9}
+
+
+def _nfl_matchup_adjustment(season, position, opp_id):
+  """(points, grade) for espn_fantasy's start/sit projections, or None."""
+  if position not in ('QB', 'WR'):
+    return None
+  m = _nfl_build_matchup_card(_nfl_league_defense_profile(season), str(opp_id), position)
+  pts = NFL_MATCHUP_ADJ.get((position, m['grade'])) if m else None
+  return (pts, m['grade']) if pts else None
+
+
+espn_fantasy.set_matchup_adjuster(_nfl_matchup_adjustment)
 
 
 def _nfl_dst_card_context(team_id, opponent_team_id, season):
