@@ -528,7 +528,11 @@
 <script>
 (function () {
     var CHART = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
-    var navy = '#0B162A', orange = '#C83803', muted = '#4A5468', grid = 'rgba(11,22,42,0.08)';
+    var navy, orange, muted, grid, win, loss;
+    function palette() {
+        navy = bdTheme.css('--ink'); orange = bdTheme.css('--orange'); muted = bdTheme.css('--text-muted');
+        grid = bdTheme.css('--line-2'); win = bdTheme.css('--win'); loss = bdTheme.css('--loss');
+    }
     var loading = null;
     function withChart(fn) {
         if (window.Chart) return fn();
@@ -538,11 +542,12 @@
         loading.then(fn);
     }
     function base() {
+        palette();
         Chart.defaults.color = muted;
         Chart.defaults.borderColor = grid;
         Chart.defaults.font.family = "'Archivo', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif";
         Chart.defaults.font.size = 11;
-        Chart.defaults.plugins.tooltip.backgroundColor = navy;
+        Chart.defaults.plugins.tooltip.backgroundColor = '#0B162A';
         Chart.defaults.plugins.tooltip.padding = 10;
         Chart.defaults.plugins.tooltip.cornerRadius = 4;
         Chart.defaults.plugins.legend.labels.boxWidth = 12;
@@ -570,7 +575,7 @@
             new Chart(document.getElementById('chartGap'), {
                 type: 'bar',
                 data: { labels: labels, datasets: [{ label: 'Brier gap to DraftKings', data: gaps,
-                    backgroundColor: gaps.map(function (g) { return g !== null && g < 0 ? '#11703F' : '#B3261E'; }), borderRadius: 2 }] },
+                    backgroundColor: gaps.map(function (g) { return g !== null && g < 0 ? win : loss; }), borderRadius: 2 }] },
                 options: { responsive: true, maintainAspectRatio: false,
                     plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (it) { var g = it.parsed.y; return (g < 0 ? 'Model sharper by ' : 'DraftKings sharper by ') + Math.abs(g).toFixed(3); } } } },
                     scales: { x: { grid: { display: false }, ticks: xTicks }, y: { ticks: { maxTicksLimit: 4 } } } }
@@ -580,7 +585,7 @@
             var el = document.getElementById('shadowData');
             if (!el) return;
             var pts = JSON.parse(el.textContent);
-            var series = [['full', 'Full Kelly', orange], ['half', 'Half Kelly', navy], ['flat', 'Flat', '#11703F']];
+            var series = [['full', 'Full Kelly', orange], ['half', 'Half Kelly', navy], ['flat', 'Flat', win]];
             new Chart(document.getElementById('chartShadow'), {
                 type: 'line',
                 data: { labels: pts.map(function (p, i) { return i; }), datasets: series.map(function (s) {

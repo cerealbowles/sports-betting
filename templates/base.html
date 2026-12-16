@@ -4,6 +4,31 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>{% block title %}The Bear Den{% endblock %}</title>
+    <script>
+    /* Night mode: 'auto' follows the device, or the viewer picks light/night
+       (top-bar button, Settings). Runs before the stylesheet paints. */
+    (function () {
+        var mq = window.matchMedia && matchMedia('(prefers-color-scheme: dark)');
+        function choice() { try { return localStorage.getItem('bdTheme') || 'auto'; } catch (e) { return 'auto'; } }
+        function apply() {
+            var c = choice(), night = c === 'night' || (c === 'auto' && mq && mq.matches);
+            document.documentElement.setAttribute('data-theme', night ? 'night' : 'light');
+            var m = document.querySelector('meta[name=theme-color]');
+            if (m) m.content = night ? '#050A13' : '#EAF0F9';
+            document.dispatchEvent(new CustomEvent('bdthemechange', { detail: { night: night, choice: c } }));
+        }
+        window.bdTheme = {
+            choice: choice,
+            set: function (c) { try { localStorage.setItem('bdTheme', c); } catch (e) {} apply(); },
+            night: function () { return document.documentElement.getAttribute('data-theme') === 'night'; },
+            // A token's current value, for canvas charts that can't read CSS variables.
+            css: function (name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+        };
+        apply();
+        if (mq && mq.addEventListener) mq.addEventListener('change', function () { if (choice() === 'auto') apply(); });
+        document.addEventListener('DOMContentLoaded', apply);
+    })();
+    </script>
     <script src="{{ url_for('static', filename='main.js') }}?v={{ main_version }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}?v={{ styles_version }}">
     <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
@@ -68,6 +93,10 @@
                 </label>
                 <ul class="site-search-results" id="siteSearchResults" role="listbox" hidden></ul>
             </form>
+            <button type="button" class="topbar-icon theme-toggle" aria-label="Night mode" title="Night mode" onclick="bdTheme.set(bdTheme.night() ? 'light' : 'night'); this.setAttribute('aria-pressed', bdTheme.night())">
+                <svg class="nav-icon ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"></path></svg>
+                <svg class="nav-icon ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>
+            </button>
             <a href="{{ url_for('whispers_page') }}" id="whispersBell" class="topbar-icon{% if request.endpoint == 'whispers_page' %} active{% endif %}" aria-label="The Ticker"{% if request.endpoint == 'whispers_page' %} aria-current="page" data-whispers-here="1"{% endif %}>
                 <span class="topbar-dot" hidden></span>
                 <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"></path></svg>

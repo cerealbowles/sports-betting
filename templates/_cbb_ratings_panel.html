@@ -8,9 +8,9 @@
   {% set pr = cbb.projection %}
   {% if pr.proj_home_pts is not none %}
   <div style="display:flex;justify-content:space-between;align-items:baseline;font-size:15px;margin-bottom:6px;">
-    <span><span style="color:#3E70DD;font-weight:700">{{ detail.teams.away.abbr }}</span> {{ pr.proj_away_pts }}</span>
+    <span><span style="color:var(--stat);font-weight:700">{{ detail.teams.away.abbr }}</span> {{ pr.proj_away_pts }}</span>
     <span style="color:var(--gdp-muted);font-size:12px">{{ pr.proj_poss }} possessions</span>
-    <span>{{ pr.proj_home_pts }} <span style="color:#B65C20;font-weight:700">{{ detail.teams.home.abbr }}</span></span>
+    <span>{{ pr.proj_home_pts }} <span style="color:var(--orange);font-weight:700">{{ detail.teams.home.abbr }}</span></span>
   </div>
   {% endif %}
   <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--gdp-muted);">

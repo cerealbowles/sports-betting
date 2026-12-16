@@ -492,7 +492,7 @@
         </div>
         {% if recap.zeros %}
         <div class="lab-zeros">
-            <span class="gy-kpi-label" style="color:#B3261E;">Week {{ recap.zeros_week }} zeros</span>
+            <span class="gy-kpi-label" style="color:var(--loss);">Week {{ recap.zeros_week }} zeros</span>
             <ul>{% for z in recap.zeros %}<li><span>{{ z.name }}</span><span class="mono">{{ z.projection }} → 0.0</span></li>{% endfor %}</ul>
             <p class="small">Projected but didn't produce. The likely-out check above now runs before every build.</p>
         </div>

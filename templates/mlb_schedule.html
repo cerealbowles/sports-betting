@@ -23,7 +23,7 @@
 .linescore th:last-child, .linescore td:last-child { border-right: none; }
 .linescore thead th { color: var(--text-muted); font-weight: 600; background: var(--bg-card-2); }
 .linescore .ls-team { text-align: left; font-weight: 700; color: var(--text); width: 44px; }
-.linescore .ls-total { font-weight: 700; color: var(--text); background: rgba(11,22,42,0.025); border-left: 1px solid var(--border); }
+.linescore .ls-total { font-weight: 700; color: var(--text); background: rgba(var(--ink-rgb),0.025); border-left: 1px solid var(--border); }
 .linescore thead .ls-total { border-left: 1px solid var(--border); }
 .linescore td { color: var(--silver); }
 .linescore .ls-active { color: var(--win); font-weight: 700; }
@@ -78,7 +78,7 @@
 .col-home .bullpen-row { justify-content: flex-end; }
 .bullpen-row b { color: var(--silver); }
 .bullpen-row .bp-label { font-weight: 700; color: var(--text-muted); font-size: 0.62rem; letter-spacing: 0.3px; }
-.bp-warn { color: #94671A; }
+.bp-warn { color: var(--gold-text); }
 .bp-good { color: var(--win); }
 .bp-out  { color: var(--loss); }
 
@@ -95,10 +95,10 @@
     min-width: 1.5em; padding: 2px 4px; border-radius: 4px;
     text-align: center; white-space: nowrap; letter-spacing: 0;
 }
-.kelly-strong { background: #E8F3E6; color: var(--win); border: 1px solid rgba(30,138,85,0.3); }
+.kelly-strong { background: var(--win-bg); color: var(--win); border: 1px solid rgba(30,138,85,0.3); }
 .kelly-value  { background: var(--purple-dim); color: var(--purple-text); border: 1px solid rgba(45,108,223,0.25); }
 .kelly-lean   { background: var(--warn-bg); color: var(--warn-text); border: 1px solid rgba(242,183,5,0.25); }
-.wind-mod    { color: #94671A; font-weight: 600; }
+.wind-mod    { color: var(--gold-text); font-weight: 600; }
 .wind-strong { color: var(--loss); font-weight: 700; }
 @media (max-width: 600px) {
     .rec-col-hide { display: none; }
@@ -135,8 +135,8 @@
   </div>
 
   <!-- Refresh progress modal -->
-  <div id="refreshModal" style="display:none;position:fixed;inset:0;background:rgba(11,22,42,0.55);z-index:1000;align-items:center;justify-content:center;">
-    <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:24px;min-width:320px;max-width:440px;width:90%;box-shadow:0 8px 32px rgba(11,22,42,0.4);">
+  <div id="refreshModal" style="display:none;position:fixed;inset:0;background:rgba(var(--ink-rgb),0.55);z-index:1000;align-items:center;justify-content:center;">
+    <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:24px;min-width:320px;max-width:440px;width:90%;box-shadow:0 8px 32px rgba(var(--ink-rgb),0.4);">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
         <h3 id="refreshModalTitle" style="margin:0;font-size:0.95rem;font-weight:700;">Refreshing…</h3>
         <button onclick="closeRefreshModal()" style="background:none;border:none;color:var(--text-muted);font-size:1.2rem;cursor:pointer;padding:2px 6px;line-height:1;">×</button>
@@ -196,7 +196,7 @@
           {{ b.away_abbr }} @ <span style="font-weight:800;color:var(--orange);">{{ b.home_abbr }}</span>
         {% endif %}
 
-        {% if not b.sp_confirmed %}<span style="font-size:0.62rem;font-weight:700;color:#94671A;margin-left:6px;vertical-align:middle;" title="Both starting pitchers not yet announced">SP TBD</span>{% endif %}
+        {% if not b.sp_confirmed %}<span style="font-size:0.62rem;font-weight:700;color:var(--gold-text);margin-left:6px;vertical-align:middle;" title="Both starting pitchers not yet announced">SP TBD</span>{% endif %}
       </td>
       <td style="padding:6px 8px;white-space:nowrap;">
         <span style="font-size:0.72rem;color:var(--text-muted);">{{ rec_score(b.live, b.game_time_utc) }}</span>

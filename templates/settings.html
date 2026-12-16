@@ -8,7 +8,7 @@
 
 <div class="hub-greeting">
   <div>
-    <span class="hub-kicker">Teams · Fantasy · Alerts · Betting · Data</span>
+    <span class="hub-kicker">Look · Teams · Fantasy · Alerts · Betting · Data</span>
     <h1 class="hub-title">The Front Office</h1>
   </div>
 </div>
@@ -21,6 +21,7 @@
 
 <div class="set-cols">
   <nav class="set-index" aria-label="Settings sections">
+    <a href="#look">Look</a>
     <a href="#teams">Your teams</a>
     <a href="#fantasy">Fantasy</a>
     <a href="#alerts">Alerts</a>
@@ -29,6 +30,25 @@
   </nav>
 
   <form class="set-main" id="settings-form" method="post" action="{{ url_for('save_settings') }}">
+
+    <section id="look" class="card set-card" aria-labelledby="lk-h">
+      <h2 id="lk-h" class="gy-h2">Look</h2>
+      <p class="set-sub">Night mode for late kickoffs. Auto follows this device's setting. Saved on this device only.</p>
+      <div class="gy-seg set-theme" role="radiogroup" aria-label="Theme">
+        {% for code, label in [('auto', 'Auto'), ('light', 'Day'), ('night', 'Night')] %}
+        <button type="button" role="radio" data-theme-choice="{{ code }}" aria-checked="false">{{ label }}</button>
+        {% endfor %}
+      </div>
+      <script>
+      (function () {
+        var btns = document.querySelectorAll('[data-theme-choice]');
+        function sync() { btns.forEach(function (b) { var on = b.getAttribute('data-theme-choice') === bdTheme.choice(); b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }); }
+        btns.forEach(function (b) { b.addEventListener('click', function () { bdTheme.set(b.getAttribute('data-theme-choice')); }); });
+        document.addEventListener('bdthemechange', sync);
+        sync();
+      })();
+      </script>
+    </section>
 
     <section id="teams" class="card set-card" aria-labelledby="ft-h">
       <h2 id="ft-h" class="gy-h2">Your teams</h2>
@@ -200,8 +220,8 @@
 </div>
 
 <!-- Backfill modal ───────────────────────────────────── -->
-<div id="backfillModal" style="display:none;position:fixed;inset:0;background:rgba(11,22,42,0.55);z-index:500;align-items:center;justify-content:center;">
-  <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:28px;min-width:320px;max-width:480px;width:90%;box-shadow:0 8px 32px rgba(11,22,42,0.4);">
+<div id="backfillModal" style="display:none;position:fixed;inset:0;background:rgba(var(--ink-rgb),0.55);z-index:500;align-items:center;justify-content:center;">
+  <div style="background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:28px;min-width:320px;max-width:480px;width:90%;box-shadow:0 8px 32px rgba(var(--ink-rgb),0.4);">
     <div id="backfillTitle" style="font-size:0.95rem;font-weight:700;margin-bottom:18px;">Running Backfill…</div>
     <div id="backfillSteps" style="display:flex;flex-direction:column;gap:10px;max-height:320px;overflow-y:auto;margin-bottom:18px;"></div>
     <div id="backfillFooter" style="display:none;gap:10px;justify-content:flex-end;">

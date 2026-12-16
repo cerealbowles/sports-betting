@@ -97,8 +97,8 @@
 .gdp .gdp-team { display:flex; align-items:center; gap:14px; flex:1 1 220px; }
 .gdp .gdp-team.home { justify-content:flex-end; text-align:right; }
 .gdp .gdp-badge { width:56px; height:56px; border-radius:14px; display:flex; align-items:center; justify-content:center; font-family:var(--font-cond); font-weight:700; font-size:22px; flex:none; }
-.gdp .gdp-badge.away { background:#E8EEFB; border:2px solid #6E9BFF; color:#1F55B8; }
-.gdp .gdp-badge.home { background:#FBEDE6; border:2px solid #FF8A3D; color:#9A3D06; }
+.gdp .gdp-badge.away { background:var(--purple-dim); border:2px solid #6E9BFF; color:var(--stat-text); }
+.gdp .gdp-badge.home { background:var(--callout-bg); border:2px solid #FF8A3D; color:var(--orange); }
 .gdp .gdp-badge img { width:36px; height:36px; object-fit:contain; }
 .gdp .gdp-badge img.gdp-badge-hidden { display:none; }
 .gdp .gdp-badge span { display:none; }
@@ -109,8 +109,8 @@
 .gdp .gdp-l5 { display:flex; gap:4px; margin-top:4px; }
 .gdp .gdp-l5 .home { justify-content:flex-end; }
 .gdp .gdp-chip { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:6px; font-size:11px; font-weight:700; }
-.gdp .gdp-chip.w { background:#E6F3EB; color:var(--gdp-good); border:1px solid #C9E8D2; }
-.gdp .gdp-chip.l { background:#F1E2E2; color:var(--gdp-bad); border:1px solid #E5C2C2; }
+.gdp .gdp-chip.w { background:var(--win-bg); color:var(--gdp-good); border:1px solid var(--win-border); }
+.gdp .gdp-chip.l { background:var(--loss-bg); color:var(--gdp-bad); border:1px solid var(--loss-border); }
 .gdp .gdp-center { display:flex; flex-direction:column; align-items:center; gap:8px; flex:1 1 240px; text-align:center; }
 .gdp .gdp-kickoff { font-family:var(--font-cond); font-size:30px; font-weight:700; }
 .gdp .gdp-venue { font-size:13px; color:var(--gdp-muted); }
@@ -119,14 +119,14 @@
 .gdp .gdp-proj { font-size:12px; color:var(--gdp-dim); }
 .gdp .gdp-verdicts { display:flex; flex-wrap:wrap; gap:14px; }
 .gdp .gdp-vcard { flex:1 1 280px; background:var(--gdp-surface); border:1px solid var(--gdp-border); border-radius:16px; padding:16px 18px; display:flex; flex-direction:column; gap:10px; }
-.gdp .gdp-vcard.tag-play { border-color:#C9E8D2; }
-.gdp .gdp-vcard.tag-check { border-color:#E5CACA; }
+.gdp .gdp-vcard.tag-play { border-color:var(--win-border); }
+.gdp .gdp-vcard.tag-check { border-color:var(--loss-border); }
 .gdp .gdp-vhead { display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:700; letter-spacing:.06em; color:var(--gdp-muted); }
 .gdp .gdp-tag { font-size:11px; font-weight:700; letter-spacing:.06em; padding:3px 9px; border-radius:999px; }
-.gdp .gdp-tag.play { background:#E6F3EB; color:var(--gdp-good); }
-.gdp .gdp-tag.lean { background:#F5F0E5; color:var(--gdp-amber); }
-.gdp .gdp-tag.check { background:#F1E2E2; color:var(--gdp-bad); }
-.gdp .gdp-tag.pass { background:#E2E4ED; color:var(--gdp-muted); }
+.gdp .gdp-tag.play { background:var(--win-bg); color:var(--gdp-good); }
+.gdp .gdp-tag.lean { background:var(--warn-bg); color:var(--gdp-amber); }
+.gdp .gdp-tag.check { background:var(--loss-bg); color:var(--gdp-bad); }
+.gdp .gdp-tag.pass { background:var(--line-2); color:var(--gdp-muted); }
 .gdp .gdp-pick { display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
 .gdp .gdp-pick-val { font-family:var(--font-cond); font-size:30px; font-weight:700; }
 .gdp .gdp-pick-price { font-size:13px; color:var(--gdp-muted); text-align:right; }
@@ -136,13 +136,13 @@
 .gdp .gdp-vgrid b { font-size:14px; font-weight:700; }
 .gdp .gdp-vfoot { display:flex; justify-content:space-between; font-size:12px; color:var(--gdp-muted); }
 .gdp .gdp-why { font-size:12.5px; line-height:1.4; color:var(--gdp-muted); border-top:1px solid var(--gdp-border); padding-top:10px; }
-.gdp .gdp-gate-note { font-size:12px; line-height:1.4; color:var(--gdp-amber); background:#F5F0E5; border-radius:8px; padding:8px 10px; }
+.gdp .gdp-gate-note { font-size:12px; line-height:1.4; color:var(--gdp-amber); background:var(--warn-bg); border-radius:8px; padding:8px 10px; }
 .gdp .gdp-blend { display:flex; flex-wrap:wrap; align-items:center; gap:10px 20px; font-size:13px; color:var(--gdp-muted); }
 .gdp .gdp-blend b { color:var(--gdp-text); }
 .gdp .gdp-section-head { font-size:12px; font-weight:700; color:var(--gdp-muted); margin-bottom:12px; display:flex; justify-content:space-between; }
 .gdp .gdp-lm-tabs { display:flex; gap:4px; background:var(--gdp-surface2); padding:4px; border-radius:10px; margin-bottom:8px; width:fit-content; }
 .gdp .gdp-lm-tab { height:32px; padding:0 14px; border:0; border-radius:7px; background:transparent; color:var(--gdp-muted); font-size:13px; font-weight:600; cursor:pointer; font-family:inherit; }
-.gdp .gdp-lm-tab[aria-selected="true"] { background:#DDDFEA; color:var(--gdp-text); }
+.gdp .gdp-lm-tab[aria-selected="true"] { background:var(--line); color:var(--gdp-text); }
 .gdp .gdp-lm-tab:disabled { opacity:.35; cursor:default; }
 .gdp .gdp-lm-drift { display:flex; align-items:center; justify-content:center; gap:12px; margin:2px 0 10px; }
 .gdp .gdp-lm-model-note { text-align:center; font-size:12px; color:var(--gdp-amber); margin-top:8px; }
@@ -161,12 +161,12 @@
 .gdp .gdp-main { flex:999 1 560px; min-width:0; }
 .gdp .gdp-rail { flex:1 1 320px; min-width:0; }
 .gdp .gdp-notes { list-style:none; margin:0; padding:0; }
-.gdp .gdp-note { background:var(--gdp-surface2); border-left:3px solid #D3D6E2; border-radius:8px; padding:9px 12px; margin-bottom:8px; font-size:13px; line-height:1.45; }
+.gdp .gdp-note { background:var(--gdp-surface2); border-left:3px solid var(--border-strong); border-radius:8px; padding:9px 12px; margin-bottom:8px; font-size:13px; line-height:1.45; }
 .gdp .gdp-note.fav-away { border-left-color:#6E9BFF; }
 .gdp .gdp-note.fav-home { border-left-color:#FF8A3D; }
 .gdp .gdp-note.sample { background:none; border-left-color:transparent; color:var(--gdp-dim); font-size:11px; padding:2px 12px; }
 .gdp .gdp-unit-row { display:grid; grid-template-columns:1fr 90px 1fr; align-items:center; gap:10px; background:var(--gdp-surface2); border-radius:10px; padding:10px 12px; margin-bottom:8px; font-size:13px; }
-.gdp .gdp-unit-row .edge { text-align:center; font-size:11px; font-weight:700; padding:3px 8px; border-radius:999px; background:#E2E4ED; color:var(--gdp-muted); }
+.gdp .gdp-unit-row .edge { text-align:center; font-size:11px; font-weight:700; padding:3px 8px; border-radius:999px; background:var(--line-2); color:var(--gdp-muted); }
 .gdp .gdp-stat-row { display:grid; grid-template-columns:50px 1fr 110px 1fr 50px; align-items:center; gap:8px; margin-bottom:8px; font-size:13px; }
 .gdp .gdp-stat-bar { height:7px; background:var(--gdp-surface2); border-radius:4px; }
 .gdp .gdp-stat-bar > div { height:100%; border-radius:4px; }
@@ -174,8 +174,8 @@
 .gdp .gdp-form-row { display:grid; grid-template-columns:26px 1fr 60px; gap:8px; background:var(--gdp-surface2); border-radius:8px; padding:6px 10px; font-size:13px; }
 .gdp .gdp-inj-row { display:grid; grid-template-columns:40px 1fr; gap:10px; background:var(--gdp-surface2); border-radius:8px; padding:8px 10px; margin-bottom:6px; font-size:13px; align-items:center; }
 .gdp .gdp-inj-status { font-size:10px; font-weight:700; text-align:center; padding:3px 0; border-radius:6px; }
-.gdp .gdp-inj-status.out, .gdp .gdp-inj-status.injured-reserve, .gdp .gdp-inj-status.suspended, .gdp .gdp-inj-status.suspension { background:#F1E2E2; color:var(--gdp-bad); }
-.gdp .gdp-inj-status.questionable, .gdp .gdp-inj-status.doubtful, .gdp .gdp-inj-status.day-to-day, .gdp .gdp-inj-status.probable, .gdp .gdp-inj-status.game-time-decision { background:#F5F0E5; color:var(--gdp-amber); }
+.gdp .gdp-inj-status.out, .gdp .gdp-inj-status.injured-reserve, .gdp .gdp-inj-status.suspended, .gdp .gdp-inj-status.suspension { background:var(--loss-bg); color:var(--gdp-bad); }
+.gdp .gdp-inj-status.questionable, .gdp .gdp-inj-status.doubtful, .gdp .gdp-inj-status.day-to-day, .gdp .gdp-inj-status.probable, .gdp .gdp-inj-status.game-time-decision { background:var(--warn-bg); color:var(--gdp-amber); }
 .gdp .gdp-inj-season { color:var(--gdp-dim); font-size:11.5px; margin-top:2px; }
 .gdp .gdp-sit-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
 .gdp .gdp-sit-cell { background:var(--gdp-surface2); border-radius:10px; padding:10px 12px; }
@@ -192,9 +192,9 @@
 .gdp .nfl-bet-panel.game-card-details {
   position:fixed; left:0; right:0; bottom:0; z-index:40;
   margin:0 auto; max-width:1360px; width:100%; box-sizing:border-box;
-  background:var(--gdp-surface2); border:1px solid #D5D7E5; border-bottom:0;
+  background:var(--gdp-surface2); border:1px solid var(--line); border-bottom:0;
   border-radius:16px 16px 0 0; padding:12px 14px;
-  box-shadow:0 -8px 24px rgba(11,22,42,0.17);
+  box-shadow:0 -8px 24px rgba(var(--ink-rgb),0.17);
 }
 /* Below 768px, base.html swaps the top nav for a fixed .bottom-tab-bar
    (z-index:100) pinned to the same bottom:0 edge — without this, that bar
@@ -483,14 +483,14 @@
       {% if detail.stats %}
       <div data-gtab="matchup" class="gdp-card">
         <div class="gdp-section-head"><span>Team comparison</span><span>of {{ detail.stats[0].n_teams }}</span></div>
-        <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:8px;"><span style="color:#3E70DD">{{ detail.teams.away.abbr }}</span><span style="color:#B65C20">{{ detail.teams.home.abbr }}</span></div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:8px;"><span style="color:var(--stat)">{{ detail.teams.away.abbr }}</span><span style="color:var(--orange)">{{ detail.teams.home.abbr }}</span></div>
         {% for s in detail.stats %}
         {% set n = s.n_teams %}
         <div class="gdp-stat-row">
           <span style="font-weight:{{ 700 if s.away.rank < s.home.rank else 400 }}">{{ s.away.value }}</span>
-          <div class="gdp-stat-bar" style="display:flex;justify-content:flex-end;"><div style="width:{{ ((n + 1 - s.away.rank) / n * 100) | round(1) }}%;background:{{ '#6E9BFF' if s.away.rank < s.home.rank else '#C3C9D2' }};"></div></div>
+          <div class="gdp-stat-bar" style="display:flex;justify-content:flex-end;"><div style="width:{{ ((n + 1 - s.away.rank) / n * 100) | round(1) }}%;background:{{ '#6E9BFF' if s.away.rank < s.home.rank else 'var(--border-strong)' }};"></div></div>
           <span style="text-align:center;color:var(--gdp-muted);font-size:12px">{{ s.label }}</span>
-          <div class="gdp-stat-bar"><div style="width:{{ ((n + 1 - s.home.rank) / n * 100) | round(1) }}%;background:{{ '#FF8A3D' if s.home.rank < s.away.rank else '#C3C9D2' }};"></div></div>
+          <div class="gdp-stat-bar"><div style="width:{{ ((n + 1 - s.home.rank) / n * 100) | round(1) }}%;background:{{ '#FF8A3D' if s.home.rank < s.away.rank else 'var(--border-strong)' }};"></div></div>
           <span style="text-align:right;font-weight:{{ 700 if s.home.rank < s.away.rank else 400 }}">{{ s.home.value }}</span>
         </div>
         {% endfor %}
@@ -782,7 +782,7 @@ document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
                     // Short labels (see above) fit flat, so no rotation needed —
                     // that's what was making this chart hard to read.
                     x: {ticks: {color: '#8C91AB', autoSkip: true, maxTicksLimit: window.innerWidth < 560 ? 5 : 8, maxRotation: 0, minRotation: 0}, grid: {display: false}},
-                    y: {min: yMin, max: yMax, ticks: yTicks, grid: {color: '#E2E4EE'}}
+                    y: {min: yMin, max: yMax, ticks: yTicks, grid: {color: bdTheme.css('--line-2')}}
                 }
             }
         });
