@@ -6633,6 +6633,84 @@ def _paper_ledger_context(sport, bet_type, snap, pool):
   }
 
 
+def _market_home_prob(p):
+  """DraftKings' vig-free home win chance at prediction time, or None."""
+  try:
+    h, a = int(p.home_odds), int(p.away_odds)
+  except (TypeError, ValueError):
+    return None
+  imp = lambda o: 100.0 / (o + 100.0) if o > 0 else -o / (-o + 100.0)
+  rh, ra = imp(h), imp(a)
+  return rh / (rh + ra) if rh + ra else None
+
+
+def _vs_market(resolved):
+  """The model's moneyline read against DraftKings' on the same games.
+
+  Brier and hit rate for both, plus the games where they disagree on the
+  favorite, the only games where the model's opinion changes a bet."""
+  n = m_b = k_b = m_right = k_right = 0
+  dis = {'n': 0, 'wins': 0, 'roi': []}
+  for p in resolved:
+    mk = _market_home_prob(p)
+    if mk is None or p.home_prob is None:
+      continue
+    o = 1.0 if p.home_won else 0.0
+    n += 1
+    m_b += (p.home_prob - o) ** 2
+    k_b += (mk - o) ** 2
+    m_right += (p.home_prob >= 0.5) == bool(p.home_won)
+    k_right += (mk >= 0.5) == bool(p.home_won)
+    if (p.home_prob >= 0.5) != (mk >= 0.5):
+      won = (p.home_prob >= 0.5) == bool(p.home_won)
+      dis['n'] += 1
+      dis['wins'] += won
+      odds = p.home_odds if p.home_prob >= 0.5 else p.away_odds
+      dis['roi'].append((odds / 100.0 if odds > 0 else 100.0 / -odds) if won else -1.0)
+  if not n:
+    return None
+  return {
+      'n': n,
+      'model_brier': round(m_b / n, 4), 'market_brier': round(k_b / n, 4),
+      'model_acc': round(m_right / n * 100, 1), 'market_acc': round(k_right / n * 100, 1),
+      'dis_n': dis['n'], 'dis_wins': dis['wins'],
+      'dis_roi': round(sum(dis['roi']) / len(dis['roi']) * 100, 1) if dis['roi'] else None,
+  }
+
+
+def _model_scorecard():
+  """One row per sport for the Film Room's cross-sport strip: graded games,
+  hit rate, Brier against DraftKings and the last 30 days. Shared across
+  workers for 10 minutes; it scans every resolved prediction."""
+  import shared_cache
+  cached = shared_cache.get('model_scorecard', 600)
+  if cached is not None:
+    return cached
+  cutoff = (datetime.now() - timedelta(days=30)).strftime('%Y-%m-%d')
+  by_sport = {}
+  for p in GamePrediction.query.filter(GamePrediction.home_won.isnot(None)).all():
+    by_sport.setdefault(p.sport, []).append(p)
+  rows = []
+  for sport in _MODEL_SPORTS:
+    res = by_sport.get(sport) or []
+    if not res:
+      continue
+    right = sum((((p.home_prob or 0.5) >= 0.5) == bool(p.home_won)) for p in res)
+    recent = [p for p in res if p.game_date >= cutoff]
+    r_right = sum((((p.home_prob or 0.5) >= 0.5) == bool(p.home_won)) for p in recent)
+    vm = _vs_market(res)
+    rows.append({
+        'sport': sport, 'n': len(res),
+        'acc': round(right / len(res) * 100, 1),
+        'recent_n': len(recent),
+        'recent_acc': round(r_right / len(recent) * 100, 1) if recent else None,
+        'model_brier': vm and vm['model_brier'], 'market_brier': vm and vm['market_brier'],
+        'tracking_only': sport in _TRACKING_ONLY_SPORTS,
+    })
+  shared_cache.put('model_scorecard', rows)
+  return rows
+
+
 @app.route('/model')
 def model_performance():
   from collections import defaultdict as _dd
@@ -7200,9 +7278,12 @@ def model_performance():
     except (TypeError, ValueError):
       continue
     week_start = (gd - timedelta(days=gd.weekday())).strftime('%Y-%m-%d')
-    b = _trend_bkts.setdefault(week_start, {'wins': 0, 'total': 0, 'brier_sum': 0.0, 'roi': []})
+    b = _trend_bkts.setdefault(week_start, {'wins': 0, 'total': 0, 'brier_sum': 0.0, 'roi': [], 'mkt': []})
     prob = max(0.001, min(0.999, p.home_prob or 0.5))
     outcome = 1.0 if p.home_won else 0.0
+    _mk = _market_home_prob(p)
+    if _mk is not None:
+      b['mkt'].append((prob - outcome) ** 2 - (_mk - outcome) ** 2)
     b['brier_sum'] += (prob - outcome) ** 2
     b['total'] += 1
     fav_home  = prob >= 0.5
@@ -7234,6 +7315,8 @@ def model_performance():
         'win_rate': round(b['wins'] / b['total'] * 100, 1) if b['total'] else None,
         'brier':    round(b['brier_sum'] / b['total'], 4) if b['total'] else None,
         'avg_roi':  round(sum(roi_vals) / len(roi_vals) * 100, 1) if roi_vals else None,
+        # Model Brier minus DraftKings' on the same games; below 0 = sharper.
+        'vs_mkt':   round(sum(b['mkt']) / len(b['mkt']), 4) if b['mkt'] else None,
     })
 
   # ── Closing line distance (model vs closing market) ─────────────────────────
@@ -7654,6 +7737,8 @@ def model_performance():
   paper = _paper_ledger_context(sport, bet_type, request.args.get('snap'), request.args.get('pool'))
 
   resp = make_response(render_template('model_performance.html',
+      vs_market=_vs_market(resolved) if bet_type == 'moneyline' else None,
+      scorecard=_model_scorecard(),
       rec_bets=rec_bets,
       paper=paper,
       preds=preds[:40],

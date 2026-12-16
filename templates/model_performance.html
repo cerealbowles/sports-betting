@@ -1,195 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Model — {{ sport }} — The Bear Den{% endblock %}
-
-{% block head %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<style>
-.bet-type-tabs {
-    display: flex; gap: 2px; margin-bottom: 14px;
-    background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px;
-}
-.bet-type-tab {
-    flex: 1; text-align: center; padding: 9px 10px; border-radius: 9px;
-    background: transparent; border: none;
-    color: var(--text-muted); font-family: var(--font-cond); font-size: 0.85rem; font-weight: 600;
-    text-decoration: none;
-}
-.bet-type-tab.active { background: var(--nav-active-bg); color: #fff; font-weight: 700; }
-.calib-table th, .factor-corr, .factor-n, .pred-score, .grade-badge, .lift-badge, .omen-badge { font-family: var(--font-mono); }
-
-.perf-grid {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 10px;
-    margin-bottom: 14px;
-}
-@media (max-width: 600px) {
-    .perf-grid { grid-template-columns: 1fr 1fr; }
-}
-
-.calib-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.calib-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; min-width: 360px; }
-.calib-table th {
-    text-align: left; padding: 7px 10px;
-    color: var(--text-muted); font-size: 0.68rem; font-weight: 700;
-    border-bottom: 1px solid var(--border); background: var(--bg-card-2);
-    white-space: nowrap;
-}
-.calib-table td { padding: 7px 10px; border-bottom: 1px solid rgba(11,22,42,0.05); color: var(--text); vertical-align: middle; white-space: nowrap; }
-.calib-table tr:last-child td { border-bottom: none; }
-.calib-table tr.empty-bucket td { color: var(--text-muted); }
-.calib-bar-wrap { width: 160px; height: 8px; background: rgba(11,22,42,0.06); border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
-.calib-bar { height: 100%; border-radius: 4px; }
-.calib-bar-pred { background: rgba(45,108,223,0.4); }
-.calib-bar-act  { background: rgba(30,138,85,0.6); }
-@media (max-width: 500px) {
-    .calib-bar-wrap { display: none; }
-    .calib-table td, .calib-table th { padding: 6px 8px; font-size: 0.78rem; }
-}
-
-.factor-bar-row { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; padding: 5px 0; border-bottom: 1px solid var(--border); }
-.factor-bar-row:last-child { border-bottom: none; }
-.factor-label { width: 160px; flex-shrink: 0; color: var(--text-muted); font-size: 0.75rem; }
-.factor-bar-outer { flex: 1; height: 10px; background: rgba(11,22,42,0.06); border-radius: 5px; overflow: hidden; }
-.factor-bar-inner { height: 100%; border-radius: 5px; min-width: 2px; }
-.fcorr-pos { background: rgba(30,138,85,0.55); }
-.fcorr-neg { background: rgba(200,56,3,0.55); }
-.factor-corr { width: 48px; text-align: right; font-weight: 700; font-size: 0.75rem; flex-shrink: 0; }
-.fcorr-pos-text { color: var(--win); }
-.fcorr-neg-text { color: var(--loss); }
-.factor-n { width: 32px; text-align: right; font-size: 0.68rem; color: var(--text-muted); flex-shrink: 0; }
-
-.pred-card { border-bottom: 1px solid var(--border); padding: 10px 0; }
-.pred-card:last-child { border-bottom: none; }
-.pred-header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.82rem; }
-.pred-game { flex: 1; min-width: 110px; font-weight: 600; }
-.pred-pick-label { font-size: 0.75rem; color: var(--text-muted); white-space: nowrap; }
-.pred-pick-team  { font-weight: 700; color: var(--orange); }
-.omen-badge {
-    display: inline-block; font-size: 0.67rem; font-weight: 700;
-    padding: 1px 5px; border-radius: 3px; margin-left: 4px;
-    background: rgba(11,22,42,0.06); color: var(--text);
-}
-.pred-score { font-size: 0.72rem; color: var(--text-muted); white-space: nowrap; }
-.result-correct { color: var(--win); font-weight: 700; font-size: 0.78rem; white-space: nowrap; }
-.result-wrong   { color: var(--loss); font-weight: 700; font-size: 0.78rem; white-space: nowrap; }
-
-.pred-factors-toggle {
-    font-size: 0.68rem; color: var(--text-muted); cursor: pointer;
-    background: none; border: none; padding: 4px 0 0; text-decoration: underline;
-    text-underline-offset: 2px; display: block;
-}
-.pred-factors {
-    display: none;
-    margin-top: 6px;
-    padding: 6px 8px;
-    background: var(--bg-card-2);
-    border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-}
-.pred-factors.open { display: block; }
-.pred-factor-row {
-    display: flex; align-items: center; gap: 6px;
-    font-size: 0.75rem; padding: 3px 0;
-    border-bottom: 1px solid rgba(11,22,42,0.04);
-}
-.pred-factor-row:last-child { border-bottom: none; }
-.pf-ico { width: 14px; flex-shrink: 0; text-align: center; font-size: 0.7rem; }
-.pf-helped { color: var(--win); }
-.pf-hurt   { color: var(--loss); }
-.pf-label { flex: 1; color: var(--text); }
-.pf-dir   { font-size: 0.68rem; color: var(--text-muted); white-space: nowrap; }
-.pf-val   { font-size: 0.68rem; font-weight: 700; width: 50px; text-align: right; flex-shrink: 0; }
-.pf-pos   { color: var(--win); }
-.pf-neg   { color: var(--loss); }
-
-.section-note { font-size: 0.72rem; color: var(--text-muted); margin-top: 6px; }
-.score-badge {
-    font-size: 0.68rem; font-weight: 700; padding: 1px 6px; border-radius: 3px;
-    background: rgba(11,22,42,0.05); color: var(--silver); margin-left: 4px;
-}
-
-.calib-err-pos { color: var(--loss); font-weight: 600; }
-.calib-err-neg { color: var(--warn-text); font-weight: 600; }
-.calib-err-ok  { color: var(--win); font-weight: 600; }
-
-/* ── Grade badge column ── */
-.grade-col-th { width: 36px; padding: 0 !important; border-bottom: 1px solid var(--border); background: var(--bg-card-2); }
-.grade-badge-cell { padding: 6px 8px 6px 4px !important; border-bottom: 1px solid rgba(11,22,42,0.05); }
-.grade-perf-table tr:last-child .grade-badge-cell { border-bottom: none; }
-.grade-badge {
-    display: inline-block;
-    font-size: 0.78rem; font-weight: 800; letter-spacing: 0.5px;
-    width: 26px; text-align: center;
-    padding: 2px 0; border-radius: 4px;
-}
-.grade-A { background: rgba(30,138,85,0.12); color: var(--win); }
-.grade-B { background: rgba(242,183,5,0.12); color: var(--warn-text); }
-.grade-C { background: rgba(154,147,173,0.12); color: var(--text-muted); }
-.grade-- { background: rgba(11,22,42,0.05); color: var(--text-muted); }
-
-.lift-badge {
-    display: inline-block;
-    font-size: 0.72rem; font-weight: 700;
-    padding: 1px 5px; border-radius: 3px;
-}
-.lift-pos  { background: rgba(30,138,85,0.10);  color: var(--win); }
-.lift-neg  { background: rgba(200,56,3,0.10);  color: var(--loss); }
-.lift-zero { background: rgba(11,22,42,0.05);      color: var(--text-muted); }
-
-/* ── Zone dividers ── */
-.zone-divider {
-    display: flex; align-items: baseline; gap: 10px;
-    margin: 22px 0 12px;
-}
-.zone-divider:first-of-type { margin-top: 4px; }
-.zone-divider h3 {
-    font-size: 0.72rem; font-weight: 800; color: var(--text-muted); white-space: nowrap; margin: 0;
-}
-.zone-divider .zone-sub { font-size: 0.72rem; color: var(--text-muted); }
-.zone-divider .zone-line { flex: 1; height: 1px; background: var(--border); }
-.zone-chips { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
-.zone-chip {
-    display: inline-flex; align-items: baseline; gap: 3px;
-    font-size: 0.7rem; color: var(--text-muted);
-    background: rgba(11,22,42,0.04); border: 1px solid var(--border);
-    border-radius: 999px; padding: 2px 8px;
-}
-.zone-chip strong { font-weight: 700; }
-.zone-chip .chip-pos { color: var(--win); }
-.zone-chip .chip-neg { color: var(--loss); }
-
-/* ── Collapsible scoring sections ── */
-.score-details {
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--bg-card);
-    box-shadow: var(--shadow-sm);
-    margin-bottom: 10px;
-    overflow: hidden;
-}
-.score-details > summary {
-    list-style: none;
-    cursor: pointer;
-    padding: 12px 16px;
-    display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px;
-}
-.score-details > summary::-webkit-details-marker { display: none; }
-.score-details > summary::before {
-    content: '▸'; font-size: 0.7rem; color: var(--text-muted);
-    margin-right: 2px; flex-shrink: 0; transition: transform var(--transition);
-}
-.score-details[open] > summary::before { transform: rotate(90deg); }
-.score-details > summary .sd-title { font-size: 0.92rem; font-weight: 700; color: var(--text); }
-.score-details > summary .sd-sub { font-size: 0.75rem; color: var(--text-muted); }
-.score-details > summary .sd-teaser {
-    margin-left: auto; font-size: 0.75rem; color: var(--text-muted);
-    white-space: nowrap;
-}
-.score-details > summary .sd-teaser strong { color: var(--text); }
-.score-details-body { padding: 0 16px 16px; }
-</style>
-{% endblock %}
+{% block title %}Film Room — {{ sport }} — The Bear Den{% endblock %}
 
 {% block content %}
 {% set is_ml = bet_type == 'moneyline' %}
@@ -197,542 +7,626 @@
 {% set cal_buckets = (buckets if is_ml else st.buckets) | selectattr('count') | list %}
 {% set pip_rows = ml_pip_stats if is_ml else st.pip_buckets %}
 {% set n_resolved = resolved if is_ml else st.n %}
+{% set base = (sport_meta.baseline | regex_first_number) %}
+{% set market_word = {'moneyline': 'moneyline', 'spread': 'spread', 'total': 'over/under'}[bet_type] %}
 {% set _qs = request.args.to_dict() %}
-<div class="schedule-body mp">
 
-<div class="hub-greeting">
-    <div>
-        <span class="hub-kicker">{{ sport }} · predictions vs outcomes{% if is_ml %} · {{ '{:,}'.format(resolved) }} resolved · {{ total - resolved }} pending{% elif st %} · {{ st.n }} picks graded{% endif %}</span>
-        <h1 class="hub-title">The Film Room</h1>
-    </div>
-    <div class="mp-controls">
-        <label class="gy-field mp-sport">Sport
-            <select onchange="location.href=this.value" aria-label="Sport">
-                {% for code in sports if in_season(code) or code == sport %}
-                {% set _ = _qs.update({'sport': code}) %}
-                <option value="{{ url_for('model_performance', **_qs) }}"{% if code == sport %} selected{% endif %}>{{ code }}</option>
-                {% endfor %}
-            </select>
-        </label>
+{% macro signed(v, unit='%', digits=none) -%}
+{%- if v is none %}<span class="fr-dim">—</span>{% else %}<span class="{{ 'fr-pos' if v > 0 else ('fr-neg' if v < 0 else '') }}">{{ '+' if v > 0 }}{{ v if digits is none else v | round(digits) }}{{ unit }}</span>{% endif -%}
+{%- endmacro %}
+
+{# ROI cell with a diverging bar: centre line is break-even, ±30% fills it. #}
+{% macro roi_bar(v) -%}
+<span class="fr-roi">{% if v is not none %}<span class="fr-roi-bar" aria-hidden="true"><i class="{{ 'up' if v > 0 else 'down' }}" style="width:{{ ([v | abs / 30 * 50, 50] | min) | round(1) }}%"></i></span>{% endif %}{{ signed(v) }}</span>
+{%- endmacro %}
+
+{# One "split" card in the Signals grid. Rows under 20 games are dimmed: a
+   lead to watch, not a verdict. #}
+{% macro split_card(title, sub, rows, key='label', col='Bucket') -%}
+<article class="fr-split">
+    <h4>{{ title }}</h4>
+    <p>{{ sub }}</p>
+    <table class="fr-mini">
+        <thead><tr><th scope="col">{{ col }}</th><th scope="col" class="r">Games</th><th scope="col" class="r">Win</th><th scope="col" class="r">vs avg</th><th scope="col" class="r">ROI</th></tr></thead>
+        <tbody>
+        {% for r in rows %}
+        <tr{% if (r.count or 0) < 20 %} class="thin"{% endif %}>
+            <th scope="row">{{ r[key] | replace('_', ' ') }}</th>
+            <td class="r">{{ r.count }}</td>
+            <td class="r">{{ r.win_rate ~ '%' if r.win_rate is not none else '—' }}</td>
+            <td class="r">{{ signed(r.lift_wr, ' pts') }}</td>
+            <td class="r">{{ roi_bar(r.avg_roi) }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {{ caller() if caller }}
+</article>
+{%- endmacro %}
+
+<div class="schedule-body gd fr">
+
+{# ── The band: who's sharper, the model or DraftKings ── #}
+<section class="gd-hero fr-hero" aria-labelledby="fr-h">
+    <nav class="gd-teams fr-sports" aria-label="Sport">
+        {% for code in sports if in_season(code) or code == sport %}
+        {% set _ = _qs.update({'sport': code}) %}
+        <a href="{{ url_for('model_performance', **_qs) }}"{% if code == sport %} aria-current="page"{% endif %}><span>{{ code }}</span></a>
+        {% endfor %}
         {% set _ = _qs.update({'sport': sport}) %}
-        <div class="gy-seg" role="group" aria-label="Market">
-            {% for code, label in [('moneyline', 'Moneyline'), ('spread', 'Spread'), ('total', 'Total')] %}
-            {% set _ = _qs.update({'type': code}) %}
-            <a href="{{ url_for('model_performance', **_qs) }}" class="gy-seg-a{{ ' on' if bet_type == code }}"{% if bet_type == code %} aria-current="page"{% endif %}>{{ label }}</a>
-            {% endfor %}
+    </nav>
+    <div class="gd-kicker">{{ sport }} {{ market_word }} · {{ '{:,}'.format(n_resolved or 0) }} graded{% if is_ml and total - resolved %} · {{ total - resolved }} pending{% endif %}</div>
+    <h1 id="fr-h">The Film Room</h1>
+
+    {% set vm = vs_market %}
+    {% if total == 0 %}
+    <p class="fr-verdict">No {{ sport }} predictions logged yet.</p>
+    {% elif is_ml and vm %}
+    {% set sharper = vm.model_brier < vm.market_brier %}
+    <p class="fr-verdict">{% if sharper %}Sharper than DraftKings.{% elif base and accuracy is not none and accuracy >= base %}Calls winners. DraftKings prices them better.{% else %}Behind the home-field baseline.{% endif %}</p>
+    <p class="fr-verdict-sub">On {{ '{:,}'.format(vm.n) }} games with a DraftKings line, {{ 'the model' if sharper else "the market" }}'s win chances landed closer to the results.{% if vm.dis_n %} When the two disagree on the favorite, the model goes {{ vm.dis_wins }}–{{ vm.dis_n - vm.dis_wins }}.{% endif %}</p>
+    <div class="fr-bug" role="group" aria-label="Model against DraftKings">
+        <div class="fr-bug-side{{ ' win' if sharper }}">
+            <span class="fr-bug-name">Model</span>
+            <span class="fr-bug-big">{{ vm.model_acc }}%</span>
+            <span class="fr-bug-small">right · Brier {{ '%.3f' | format(vm.model_brier) }}</span>
         </div>
-        <a href="{{ url_for(sport_meta.schedule_endpoint) }}" class="gy-btn mp-sched">Schedule →</a>
+        <div class="fr-bug-mid"><span>vs</span></div>
+        <div class="fr-bug-side right{{ ' win' if not sharper }}">
+            <span class="fr-bug-name">DraftKings</span>
+            <span class="fr-bug-big">{{ vm.market_acc }}%</span>
+            <span class="fr-bug-small">right · Brier {{ '%.3f' | format(vm.market_brier) }}</span>
+        </div>
     </div>
-</div>
+    {% elif is_ml %}
+    <p class="fr-verdict">{% if accuracy is not none and base and accuracy >= base %}Beating the home-field baseline.{% elif accuracy is not none %}Behind the home-field baseline.{% else %}Waiting on results.{% endif %}</p>
+    <p class="fr-verdict-sub">No DraftKings prices stored for these games, so there's nothing to compare against the market yet.</p>
+    {% elif bet_type == 'total' %}
+    <p class="fr-verdict">Tracking only.</p>
+    <p class="fr-verdict-sub">The model's over/under side on every game with a DraftKings total. None of the total models beat a flat guess when they were pulled on Oct 23, so this is a watch list, never a ★ pick.</p>
+    {% else %}
+    <p class="fr-verdict">{% if st.accuracy is none %}Waiting on results.{% elif st.accuracy >= 52.4 %}Covering above break-even.{% else %}Covering below break-even.{% endif %}</p>
+    <p class="fr-verdict-sub">{{ st.wins }}–{{ st.losses }} against the spread. A −110 price needs 52.4% to break even. Older picks are backfilled from the opening line at −110; newer ones use the real price.</p>
+    {% endif %}
 
-<details class="mp-key">
-    <summary>What these numbers mean</summary>
-    <dl>
-        <dt>Accuracy</dt><dd>How often the side the model favored actually won.</dd>
-        <dt>Brier score</dt><dd>How close the stated win chances were to what happened. Lower is better; 0.25 is a coin flip.</dd>
-        <dt>ROI</dt><dd>Profit per dollar bet, if you'd bet every pick at the listed price.</dd>
-        <dt>Edge / EV</dt><dd>How much better the model's chance is than the price implies, and the expected profit per dollar from that gap.</dd>
-        <dt>CLV</dt><dd>Closing-line value: whether the price moved your way before the game. Beating the closing line is the best sign a pick was smart, win or lose.</dd>
-        <dt>Kelly</dt><dd>A bet-sizing rule that stakes more when the edge is bigger, capped in Settings.</dd>
-        <dt>Pick Score / Sharp Score</dt><dd>0–100 confidence scores used to rank picks; Sharp Score also weighs how the line is moving.</dd>
-    </dl>
-</details>
+    <div class="fr-markets" role="group" aria-label="Market">
+        {% for code, label in [('moneyline', 'Moneyline'), ('spread', 'Spread'), ('total', 'Total')] %}
+        {% set _ = _qs.update({'type': code}) %}
+        <a href="{{ url_for('model_performance', **_qs) }}"{% if bet_type == code %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+    </div>
+</section>
 
-{% if total == 0 %}
-<div class="card mp-empty">No predictions logged yet for {{ sport }}. <a href="{{ url_for(sport_meta.schedule_endpoint) }}">Visit the {{ sport }} page →</a></div>
-{% else %}
-
-{# ── Model health ── #}
-<section class="card gy-kpis mp-health" aria-label="Model health">
+{% if total > 0 %}
+{# ── Four numbers that matter ── #}
+{% set P = paper %}
+{% set pool = (P.all if (P.tracking_only or P.market == 'total') else P.rec) if P else none %}
+<section class="card fr-stats" aria-label="Headline numbers">
     {% if is_ml %}
-    {% set base = (sport_meta.baseline | regex_first_number) %}
     <div>
-        <div class="mp-h-top"><span class="gy-kpi-label">Accuracy</span>{% if accuracy is not none and base %}<span class="gy-tag {{ 'good' if accuracy >= base else 'bad' }}">{{ '+' if accuracy >= base }}{{ (accuracy - base) | round(1) }} pts</span>{% endif %}</div>
-        <span class="gy-kpi-val mono">{{ accuracy if accuracy is not none else '—' }}{% if accuracy is not none %}%{% endif %}</span>
-        <div class="mp-meter" aria-hidden="true"><span style="width:{{ accuracy or 0 }}%;"></span>{% if base %}<i style="left:{{ base }}%;"></i>{% endif %}</div>
-        <span class="gy-kpi-sub">vs {{ sport_meta.baseline }} baseline</span>
-    </div>
-    <div>
-        <div class="mp-h-top"><span class="gy-kpi-label">Brier score</span>{% if brier is not none %}<span class="gy-tag {{ 'good' if brier < 0.25 else 'bad' }}">{{ 'Beats random' if brier < 0.25 else 'Worse than random' }}</span>{% endif %}</div>
-        <span class="gy-kpi-val mono">{{ brier if brier is not none else '—' }}</span>
-        <div class="mp-meter" aria-hidden="true"><span style="width:{{ ([0, (0.25 - (brier or 0.25)) / 0.25 * 100] | max) | round(1) }}%;"></span><i style="left:0;"></i></div>
-        <span class="gy-kpi-sub">lower is better · 0.25 = coin flip</span>
-    </div>
-    <div>
-        <div class="mp-h-top"><span class="gy-kpi-label">Log loss</span>{% if log_loss is not none %}<span class="gy-tag {{ 'good' if log_loss < 0.693 else 'bad' }}">{{ 'Beats random' if log_loss < 0.693 else 'Worse than random' }}</span>{% endif %}</div>
-        <span class="gy-kpi-val mono">{{ log_loss if log_loss is not none else '—' }}</span>
-        <div class="mp-meter" aria-hidden="true"><span style="width:{{ ([0, (0.693 - (log_loss or 0.693)) / 0.693 * 100] | max) | round(1) }}%;"></span><i style="left:0;"></i></div>
-        <span class="gy-kpi-sub">lower is better · 0.69 = coin flip</span>
-    </div>
-    <div>
-        <div class="mp-h-top"><span class="gy-kpi-label">Predictions</span><span class="gy-tag">{{ total - resolved }} pending</span></div>
-        <span class="gy-kpi-val mono">{{ '{:,}'.format(total) }}</span>
-        <div class="mp-meter" aria-hidden="true"><span style="width:{{ (resolved / total * 100) | round(1) if total else 0 }}%;"></span></div>
-        <span class="gy-kpi-sub">{{ '{:,}'.format(resolved) }} resolved</span>
+        <span class="fr-label">Picks right</span>
+        <span class="fr-num">{{ accuracy if accuracy is not none else '—' }}{% if accuracy is not none %}%{% endif %}</span>
+        <span class="fr-sub">{% if base and accuracy is not none %}{{ signed((accuracy - base) | round(1), ' pts') }} on always taking the home team ({{ base | round | int }}%){% endif %}</span>
     </div>
     {% else %}
     <div>
-        <div class="mp-h-top"><span class="gy-kpi-label">Picks tracked</span></div>
-        <span class="gy-kpi-val mono">{{ st.n }}</span>
-        <span class="gy-kpi-sub">{{ st.wins }}-{{ st.losses }} record</span>
-    </div>
-    <div>
-        <div class="mp-h-top"><span class="gy-kpi-label">Accuracy</span>{% if st.accuracy is not none %}<span class="gy-tag {{ 'good' if st.accuracy >= 52.4 else 'bad' }}">{{ 'Beats -110' if st.accuracy >= 52.4 else 'Under -110' }}</span>{% endif %}</div>
-        <span class="gy-kpi-val mono">{{ st.accuracy if st.accuracy is not none else '—' }}{% if st.accuracy is not none %}%{% endif %}</span>
-        <div class="mp-meter" aria-hidden="true"><span style="width:{{ st.accuracy or 0 }}%;"></span><i style="left:52.4%;"></i></div>
-        <span class="gy-kpi-sub">pushes excluded · 52.4% breaks even at -110</span>
-    </div>
-    <div>
-        <div class="mp-h-top"><span class="gy-kpi-label">ROI</span></div>
-        <span class="gy-kpi-val mono" style="color:{{ 'var(--win)' if st.roi and st.roi >= 0 else 'var(--loss)' }};">{% if st.roi is not none %}{{ '+' if st.roi > 0 }}{{ st.roi }}%{% else %}—{% endif %}</span>
-        <span class="gy-kpi-sub">flat 1u, stored price at pick time</span>
-    </div>
-    <div>
-        <div class="mp-h-top"><span class="gy-kpi-label">Brier score</span>{% if st.brier is not none %}<span class="gy-tag {{ 'good' if st.brier < 0.25 else 'bad' }}">{{ 'Beats random' if st.brier < 0.25 else 'Worse than random' }}</span>{% endif %}</div>
-        <span class="gy-kpi-val mono">{{ st.brier if st.brier is not none else '—' }}</span>
-        <span class="gy-kpi-sub">log loss {{ st.log_loss if st.log_loss is not none else '—' }} · 0.25 = coin flip</span>
+        <span class="fr-label">{{ 'Covers' if bet_type == 'spread' else 'Right side' }}</span>
+        <span class="fr-num">{{ st.accuracy if st.accuracy is not none else '—' }}{% if st.accuracy is not none %}%{% endif %}</span>
+        <span class="fr-sub">{{ st.wins }}–{{ st.losses }} · break-even 52.4%</span>
     </div>
     {% endif %}
+    <div>
+        {% if rec_bets %}
+        <span class="fr-label">★ picks</span>
+        <span class="fr-num">{{ rec_bets.wins }}–{{ rec_bets.losses }}</span>
+        <span class="fr-sub">{{ signed(rec_bets.units, 'u') }} · {{ signed(rec_bets.roi) }} ROI, flat 1u</span>
+        {% else %}
+        <span class="fr-label">ROI, every pick</span>
+        {% set r = st.roi if st else baseline_roi %}
+        <span class="fr-num">{{ signed(r) }}</span>
+        <span class="fr-sub">flat 1u at the stored price</span>
+        {% endif %}
+    </div>
+    <div>
+        <span class="fr-label">Beat the closing line</span>
+        {% if pool and pool.beat_close_pct is not none %}
+        <span class="fr-num">{{ pool.beat_close_pct }}%</span>
+        <span class="fr-sub">{{ 'Every game' if pool is sameas P.all else '★ picks' }}, n={{ pool.beat_close_n }}{% if pool.beat_close_n < 30 %}, too few to read yet{% else %} · over 50% is the early sign of edge{% endif %}</span>
+        {% else %}
+        <span class="fr-num fr-dim">—</span>
+        <span class="fr-sub">Logged from an hour before each start; fills in as games finish</span>
+        {% endif %}
+    </div>
+    <div>
+        {% if is_ml and vs_market and vs_market.dis_n %}
+        <span class="fr-label">Against the DraftKings favorite</span>
+        <span class="fr-num">{{ vs_market.dis_wins }}–{{ vs_market.dis_n - vs_market.dis_wins }}</span>
+        <span class="fr-sub">{{ signed(vs_market.dis_roi) }} ROI when the model backs the underdog</span>
+        {% elif is_ml %}
+        <span class="fr-label">Log loss</span>
+        <span class="fr-num">{{ log_loss if log_loss is not none else '—' }}</span>
+        <span class="fr-sub">lower is better · 0.693 is a coin flip</span>
+        {% else %}
+        <span class="fr-label">Brier score</span>
+        <span class="fr-num">{{ st.brier if st.brier is not none else '—' }}</span>
+        <span class="fr-sub">lower is better · 0.25 is a coin flip</span>
+        {% endif %}
+    </div>
 </section>
 
+{# ── Findings + ★ picks ── #}
 {% set findings = model_findings(cal_buckets, pip_rows, factor_stats if is_ml else none) %}
-<div class="mp-row">
-    <section class="card mp-findings" aria-labelledby="find-h">
-        <div class="gy-h2-row mp-pad">
-            <h2 id="find-h" class="gy-h2">What the body says</h2>
-            <span class="small">Flagged automatically from the tables below</span>
-        </div>
+{% set good = findings | selectattr('kind', 'equalto', 'good') | list %}
+{% set look = findings | rejectattr('kind', 'equalto', 'good') | list %}
+<div class="fr-row">
+    <section class="card fr-findings" aria-labelledby="find-h">
+        <h2 id="find-h" class="fr-h2">What the tape shows</h2>
         {% if findings %}
-        <ol class="mp-find-list">
-            {% for x in findings %}
-            <li>
-                <span class="gy-tag {{ x.kind }}">{{ x.tag }}</span>
-                <div><span class="mp-find-title">{{ x.title }}</span><span class="mp-find-detail">{{ x.detail }}</span></div>
-                <button type="button" class="gy-btn" data-go-tab="{{ x.tab }}">{{ {'cal': 'Calibration', 'pips': 'Pips', 'factors': 'Factors'}[x.tab] }}</button>
-            </li>
+        <div class="fr-find-cols">
+            {% for title, items, cls in [('Working', good, 'good'), ('Needs a look', look, 'look')] if items %}
+            <div class="fr-find-col {{ cls }}">
+                <h3>{{ title }}</h3>
+                <ul>
+                    {% for x in items %}
+                    <li><a href="#{{ x.tab }}" data-go-tab="{{ x.tab }}"><span class="fr-find-tag">{{ x.tag }}</span><strong>{{ x.title }}</strong><span>{{ x.detail }}</span></a></li>
+                    {% endfor %}
+                </ul>
+            </div>
             {% endfor %}
-        </ol>
+        </div>
         {% else %}
-        <p class="small mp-pad" style="padding-top:0;">Nothing stands out yet — every bucket with 30+ games is within 5 points of its prediction.</p>
+        <p class="fr-sub">Nothing stands out yet. Every bucket with 30+ games is within 5 points of its prediction.</p>
         {% endif %}
-        {% if bet_type == 'total' %}<p class="small mp-pad" style="padding-top:0;">Totals are tracking only: the model's over/under side on every game with a DraftKings total, never a ★ pick. None of the total models beat a flat guess when they were dropped on Oct 23, so treat this as a watch list, not a signal.</p>{% endif %}
-        {% if bet_type == 'spread' %}<p class="small mp-pad" style="padding-top:0;">Spread picks are backfilled from history where possible: home win probability + the stored ESPN opening line feed <code>spread_proxy.cover_prob()</code>, graded against the final margin. Backfilled rows assume -110; rows tracked going forward use the real price.</p>{% endif %}
     </section>
     {% include "_recommended_bets_card.html" %}
 </div>
 
-{# ── Paper ledger: every game, fixed-time price, auto-graded ── #}
-{% if paper %}
-{% set P = paper %}{% set cur = P.rec if P.pool == 'rec' else P.all %}
-{% set clv_unit = 'pp' if P.market == 'ml' else 'pts' %}
-{% set has_rec = P.market != 'total' %}
-<section class="card mp-paper" aria-labelledby="paper-h">
-    <div class="gy-h2-row mp-pad">
-        <div>
-            <h2 id="paper-h" class="gy-h2">Paper ledger</h2>
-            <span class="small">The model's {{ {'ml': 'moneyline', 'spread': 'spread', 'total': 'over/under'}[P.market] }} side on every {{ sport }} game, priced {{ 'an hour before start' if P.snap == 't60' else 'the moment it was first recommended' }}, graded automatically. No bets placed, no selection bias.</span>
-        </div>
-        <div class="mp-paper-controls">
-            {% set _pq = request.args.to_dict() %}
-            {% if has_rec %}
-            <div class="gy-seg" role="group" aria-label="Price captured">
-                {% for code, label in [('t60', 'T−60 min'), ('first_rec', 'First rec')] %}{% set _ = _pq.update({'snap': code}) %}
-                <a href="{{ url_for('model_performance', **_pq) }}#paper-h" class="gy-seg-a{{ ' on' if P.snap == code }}"{% if P.snap == code %} aria-current="true"{% endif %}>{{ label }}</a>
-                {% endfor %}
-            </div>
-            {% endif %}
-            {% set _pq = request.args.to_dict() %}
-            {% if P.snap == 't60' and has_rec %}
-            <div class="gy-seg" role="group" aria-label="Pool">
-                {% for code, label in [('rec', 'Recommended'), ('all', 'Every game')] %}{% set _ = _pq.update({'pool': code}) %}
-                <a href="{{ url_for('model_performance', **_pq) }}#paper-h" class="gy-seg-a{{ ' on' if P.pool == code }}"{% if P.pool == code %} aria-current="true"{% endif %}>{{ label }}</a>
-                {% endfor %}
-            </div>
-            {% endif %}
-        </div>
-    </div>
-
-    {% if not P.all.logged %}
-    <p class="small mp-pad" style="padding-top:0;">Nothing logged yet. Picks are captured going forward from {{ 'an hour before each start' if P.snap == 't60' else 'each new recommendation' }} and appear here as games finish.</p>
-    {% else %}
-    <div class="gy-table-wrap mp-pad" style="padding-top:0;">
-        <table class="gy-table mp-table">
-            <thead><tr>
-                <th scope="col">Pool</th><th scope="col" class="r">Logged</th><th scope="col" class="r">Record</th>
-                <th scope="col" class="r">Win rate</th><th scope="col" class="r">ROI (flat 1u)</th><th scope="col" class="r">Avg edge</th>
-                <th scope="col" class="r">Beat close</th><th scope="col" class="r">Avg CLV</th>
-            </tr></thead>
+{# ── Every sport at a glance ── #}
+{% set sc = scorecard | selectattr('sport', 'in', sports) | list %}
+{% set sc = sc | selectattr('n') | list %}
+{% if sc | length > 1 %}
+<section class="card fr-across" aria-labelledby="across-h">
+    <h2 id="across-h" class="fr-h2">Every sport, moneyline</h2>
+    <div class="gy-table-wrap">
+        <table class="fr-table">
+            <thead><tr><th scope="col">Sport</th><th scope="col" class="r hide-sm">Graded</th><th scope="col" class="r">Right</th><th scope="col" class="r">Last 30 days</th><th scope="col">Brier vs DraftKings</th><th scope="col" class="hide-sm">Picks</th></tr></thead>
             <tbody>
-            {% set pools = ([('Recommended ★', P.rec), ('Every game', P.all)] if P.snap == 't60' else [('Recommended ★', P.rec)]) if has_rec else [('Every game', P.all)] %}
-            {% for name, x in pools %}
-            <tr{% if has_rec and (P.pool == 'rec') == loop.first %} class="on"{% endif %}>
-                <th scope="row">{{ name }}</th>
-                <td class="r mono muted">{{ x.logged }}{% if x.pending %} <span class="small">({{ x.pending }} pending)</span>{% endif %}</td>
-                <td class="r mono">{{ x.wins }}-{{ x.losses }}{% if x.pushes %}-{{ x.pushes }}{% endif %}</td>
-                <td class="r mono">{{ x.win_rate ~ '%' if x.win_rate is not none else '—' }}</td>
-                <td class="r mono" style="color:{{ 'var(--text-muted)' if x.roi is none else ('var(--win)' if x.roi > 0 else 'var(--loss)') }};">{% if x.roi is not none %}{{ '+' if x.roi > 0 }}{{ x.roi }}%{% else %}—{% endif %}</td>
-                <td class="r mono muted">{% if x.avg_edge is not none %}{{ x.avg_edge }} pts{% else %}—{% endif %}</td>
-                <td class="r mono">{% if x.beat_close_pct is not none %}{{ x.beat_close_pct }}% <span class="small muted">n={{ x.beat_close_n }}</span>{% else %}—{% endif %}</td>
-                <td class="r mono">{% set c = x.avg_clv_pts if P.market != 'ml' and x.avg_clv_pts is not none else x.avg_clv_prob %}{% if c is not none %}{{ '+' if c > 0 }}{{ c }} {{ clv_unit }}{% else %}—{% endif %}</td>
+            {% for r in sc if in_season(r.sport) or r.sport == sport %}
+            {% set _ = _qs.update({'sport': r.sport, 'type': 'moneyline'}) %}
+            <tr{% if r.sport == sport %} class="on"{% endif %}>
+                <th scope="row"><a href="{{ url_for('model_performance', **_qs) }}">{{ r.sport }}</a></th>
+                <td class="r hide-sm">{{ '{:,}'.format(r.n) }}</td>
+                <td class="r">{{ r.acc }}%</td>
+                <td class="r">{% if r.recent_acc is not none %}{{ r.recent_acc }}% <span class="fr-dim">n={{ r.recent_n }}</span>{% else %}<span class="fr-dim">—</span>{% endif %}</td>
+                <td>{% if r.model_brier is not none %}{% set gap = (r.model_brier - r.market_brier) | round(4) %}
+                    <span class="fr-gap"><span class="fr-gap-bar" aria-hidden="true"><i class="{{ 'up' if gap < 0 else 'down' }}" style="width:{{ ([gap | abs / 0.02 * 50, 50] | min) | round(1) }}%"></i></span><span class="{{ 'fr-pos' if gap < 0 else 'fr-neg' }}">{{ 'Model' if gap < 0 else 'DK' }} by {{ '%.3f' | format(gap | abs) }}</span></span>
+                    {% else %}<span class="fr-dim">no prices</span>{% endif %}</td>
+                <td class="hide-sm">{{ 'Tracking only' if r.tracking_only else 'Live ★' }}</td>
             </tr>
             {% endfor %}
+            {% set _ = _qs.update({'sport': sport, 'type': bet_type}) %}
             </tbody>
         </table>
-        <p class="small" style="margin-top:8px;">Beat close counts picks whose price{{ ' or line' if P.market != 'ml' }} was better than the last pregame number (unchanged closes are left out). Above 50% is the earliest sign of real edge, long before ROI settles. CLV is in {{ 'points when the line moved, else' if P.market != 'ml' }} percentage points of no-vig win probability.{% if P.tracking_only and has_rec %} {{ sport }} is tracking-only, so nothing is ever recommended here; read the Every game row.{% endif %}</p>
     </div>
-
-    {% set sh = P.shadow %}
-    {% if sh.points | length > 1 %}
-    <div class="mp-pad" style="padding-top:0;">
-        <h3 class="mp-h3">Shadow bankroll · {{ 'recommended picks' if P.pool == 'rec' and has_rec else 'every game' }}</h3>
-        <p class="small">Starts at {{ sh.start | int }}. Full Kelly (capped at {{ (sh.kelly_cap * 100) | round | int }}% of bankroll a bet, your Settings cap), half Kelly, and flat {{ (sh.start * sh.flat_pct) | round(1) }}u stakes, replayed in start-time order on the {{ 'T−60' if P.snap == 't60' else 'first-rec' }} price. Kelly skips picks where the posted price leaves no edge.</p>
-        <div class="mp-paper-final">
-            {% for key, name, color in [('full', 'Full Kelly', '#E8650A'), ('half', 'Half Kelly', '#6F5BE2'), ('flat', 'Flat', '#1FA37E')] %}
-            <div><span class="sw" style="background:{{ color }};"></span><span class="gy-kpi-label">{{ name }}</span><span class="mono">{{ sh.final[key] }}</span><span class="small muted">max drawdown {{ sh.max_drawdown[key] }}%</span></div>
-            {% endfor %}
-        </div>
-        <div style="position:relative; height:260px;"><canvas id="chartShadow" role="img" aria-label="Shadow bankroll: full Kelly ends at {{ sh.final.full }}, half Kelly at {{ sh.final.half }}, flat at {{ sh.final.flat }}, from {{ sh.start | int }}"></canvas></div>
-        <script type="application/json" id="shadowData">{{ sh.points | tojson }}</script>
-    </div>
-    {% endif %}
-    {% endif %}
 </section>
 {% endif %}
 
+{# ── Deep dives ── #}
 {% if n_resolved %}
-{% set tabs = [('cal', 'Calibration', cal_buckets | length ~ ' buckets'), ('pips', 'Confidence pips', (pip_rows or []) | length)] %}
-{% if is_ml and factor_stats %}{% set tabs = tabs + [('factors', 'Factors', factor_stats | length)] %}{% endif %}
-{% set has_signal = rank_stats or rank_comparison or movement_stats or firing_stats or score_bucket_stats or market_agree_stats or consensus_stats or fav_dog_stats or closing_dist_stats or dow_stats or travel_stats or spread_omen_bucket_stats %}
-{% if has_signal %}{% set tabs = tabs + [('signal', 'Market signal', '')] %}{% endif %}
-{% if pred_days %}{% set tabs = tabs + [('recent', 'Recent slates', pred_days | length)] %}{% endif %}
-{% if trend_weeks and trend_weeks|length > 1 %}{% set tabs = tabs + [('trend', 'Trend', 'weekly')] %}{% endif %}
-<section class="card mp-tabs" aria-label="Deep dives">
-    <div role="tablist" aria-label="Analysis" class="mp-tablist">
-        {% for id, label, hint in tabs %}
-        <button type="button" role="tab" id="tab-{{ id }}" aria-controls="panel-{{ id }}" aria-selected="{{ 'true' if loop.first else 'false' }}" tabindex="{{ '0' if loop.first else '-1' }}" data-tab="{{ id }}">{{ label }} <span class="mono">{{ hint }}</span></button>
+{% set tabs = [('cal', 'Calibration'), ('pips', 'Confidence')] %}
+{% if is_ml and factor_stats %}{% set tabs = tabs + [('factors', 'Factors')] %}{% endif %}
+{% set has_signal = fav_dog_stats or spread_omen_bucket_stats or rank_stats or rank_comparison or movement_stats or firing_stats or score_bucket_stats or market_agree_stats or consensus_stats or closing_dist_stats or dow_stats or travel_stats %}
+{% if has_signal %}{% set tabs = tabs + [('signal', 'Signals')] %}{% endif %}
+{% if paper %}{% set tabs = tabs + [('ledger', 'Paper ledger')] %}{% endif %}
+{% if pred_days %}{% set tabs = tabs + [('recent', 'Recent slates')] %}{% endif %}
+{% if trend_weeks and trend_weeks | length > 1 %}{% set tabs = tabs + [('trend', 'Trend')] %}{% endif %}
+<section class="card fr-deep" aria-label="Deep dives">
+    <div role="tablist" aria-label="Deep dives" class="fr-tabs">
+        {% for id, label in tabs %}
+        <button type="button" role="tab" id="tab-{{ id }}" aria-controls="panel-{{ id }}" aria-selected="{{ 'true' if loop.first else 'false' }}" tabindex="{{ '0' if loop.first else '-1' }}" data-tab="{{ id }}">{{ label }}</button>
         {% endfor %}
     </div>
 
     {# Calibration #}
-    <div role="tabpanel" id="panel-cal" aria-labelledby="tab-cal" class="mp-panel mp-split">
+    <div role="tabpanel" id="panel-cal" aria-labelledby="tab-cal" class="fr-panel">
         {% if cal_buckets %}
-        {% set xs = cal_buckets | map(attribute='mid') | list %}
-        {% set ys = (cal_buckets | map(attribute='actual') | list) + xs %}
-        {% set x0 = (xs | min) - 2 %}{% set x1 = (xs | max) + 2 %}
-        {% set y0 = (ys | min) - 4 %}{% set y1 = (ys | max) + 4 %}
-        {% set nmax = cal_buckets | map(attribute='count') | max %}
-        <div class="mp-cal-chart">
-            <h3 class="mp-h3">Predicted vs actual</h3>
-            <p class="small">Dots on the line are well calibrated. Below the line = model too confident. Dot size = {{ 'games' if is_ml else 'picks' }}.</p>
-            <div class="mp-scatter-wrap">
-                <div class="mp-scatter-y mono"><span style="top:0;">{{ y1 | round | int }}%</span><span style="bottom:0;">{{ y0 | round | int }}%</span></div>
-                <div class="mp-scatter" role="img" aria-label="Calibration: {% for b in cal_buckets %}{{ b.label }} predicted {{ b.mid }}%, actual {{ b.actual }}%{{ '; ' if not loop.last }}{% endfor %}">
-                    <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
-                        <line x1="{{ (x0 - x0) }}" y1="{{ 100 - (x0 - y0) / (y1 - y0) * 100 }}" x2="100" y2="{{ 100 - (x1 - y0) / (y1 - y0) * 100 }}" stroke="var(--border-strong)" stroke-dasharray="5 5" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
-                    </svg>
-                    {% for b in cal_buckets %}
-                    {% set err = b.error | abs %}
-                    <span title="{{ b.label }}: predicted {{ b.mid }}%, actual {{ b.actual }}% (n={{ b.count }})" class="mp-dot {{ 'bad' if err >= 5 else ('warn' if err >= 2 else 'good') }}"
-                          style="left:{{ ((b.mid - x0) / (x1 - x0) * 100) | round(1) }}%; top:{{ (100 - (b.actual - y0) / (y1 - y0) * 100) | round(1) }}%; width:{{ (10 + b.count / nmax * 22) | round | int }}px; height:{{ (10 + b.count / nmax * 22) | round | int }}px;"></span>
+        <p class="fr-lede">When the model says 60%, does it win 60%? Dots on the dashed line are honest. Below it, the model was too sure; above it, not sure enough. Bigger dots are more {{ 'games' if is_ml else 'picks' }}.</p>
+        <div class="fr-cal">
+            {% set xs = cal_buckets | map(attribute='mid') | list %}
+            {% set ys = (cal_buckets | map(attribute='actual') | list) + xs %}
+            {% set x0 = (xs | min) - 2 %}{% set x1 = (xs | max) + 2 %}
+            {% set y0 = (ys | min) - 4 %}{% set y1 = (ys | max) + 4 %}
+            {% set nmax = cal_buckets | map(attribute='count') | max %}
+            <figure class="fr-scatter-fig">
+                <div class="fr-scatter-wrap">
+                    <span class="fr-ax y top">{{ y1 | round | int }}%</span><span class="fr-ax y bot">{{ y0 | round | int }}%</span>
+                    <div class="fr-scatter" role="img" aria-label="Calibration: {% for b in cal_buckets %}{{ b.label }} won {{ b.actual }}%{{ '; ' if not loop.last }}{% endfor %}">
+                        <svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+                            <line x1="0" y1="{{ 100 - (x0 - y0) / (y1 - y0) * 100 }}" x2="100" y2="{{ 100 - (x1 - y0) / (y1 - y0) * 100 }}" stroke="var(--border-strong)" stroke-dasharray="5 5" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+                        </svg>
+                        {% for b in cal_buckets %}{% set err = b.error | abs %}{% set d = (10 + b.count / nmax * 22) | round | int %}
+                        <span title="{{ b.label }}: won {{ b.actual }}% (n={{ b.count }})" class="fr-dot {{ 'bad' if err >= 5 else ('warn' if err >= 2 else 'good') }}" style="left:{{ ((b.mid - x0) / (x1 - x0) * 100) | round(1) }}%;top:{{ (100 - (b.actual - y0) / (y1 - y0) * 100) | round(1) }}%;width:{{ d }}px;height:{{ d }}px"></span>
+                        {% endfor %}
+                    </div>
+                </div>
+                <figcaption class="fr-ax x"><span>{{ x0 | round | int }}%</span><span>model's chance</span><span>{{ x1 | round | int }}%</span></figcaption>
+            </figure>
+            <div class="gy-table-wrap">
+                <table class="fr-table">
+                    <thead><tr><th scope="col">Model said</th><th scope="col" class="r">{{ 'Games' if is_ml else 'Picks' }}</th><th scope="col" class="r">Won</th><th scope="col">Miss</th><th scope="col" class="r">ROI</th></tr></thead>
+                    <tbody>
+                    {% for b in cal_buckets %}{% set err = b.error %}{% set cls = 'bad' if err | abs >= 5 else ('warn' if err | abs >= 2 else 'good') %}
+                    <tr{% if b.count < 20 %} class="thin"{% endif %}>
+                        <th scope="row">{{ b.label }}</th>
+                        <td class="r">{{ b.count }}</td>
+                        <td class="r">{{ b.actual }}%</td>
+                        <td><span class="fr-miss"><span class="fr-miss-bar" aria-hidden="true"><span class="neg">{% if err < 0 %}<i class="{{ cls }}" style="width:{{ ([err | abs / 13 * 100, 100] | min) | round }}%"></i>{% endif %}</span><span class="pos">{% if err > 0 %}<i class="{{ cls }}" style="width:{{ ([err / 13 * 100, 100] | min) | round }}%"></i>{% endif %}</span></span><span class="fr-c-{{ cls }}">{{ '+' if err > 0 }}{{ err }}</span></span></td>
+                        <td class="r">{{ signed(b.avg_roi) }}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% else %}<p class="fr-lede">No calibration buckets yet.</p>{% endif %}
+    </div>
+
+    {# Confidence pips #}
+    <div role="tabpanel" id="panel-pips" aria-labelledby="tab-pips" class="fr-panel" hidden>
+        <p class="fr-lede">The 1–6 pips on each game card. More pips should mean more wins, so the bars should climb left to right. A bar that dips (gold) means the scale stops adding signal there.</p>
+        {% if pip_rows %}
+        <div class="fr-pips" role="img" aria-label="{% for b in pip_rows %}{{ b.pips }} pips {{ b.win_rate }}%{{ ', ' if not loop.last }}{% endfor %}">
+            {% for b in pip_rows %}{% set dip = not loop.first and b.win_rate < pip_rows[loop.index0 - 1].win_rate %}
+            <div class="fr-pip">
+                <span class="fr-pip-pct">{{ b.win_rate }}%</span>
+                <span class="fr-pip-bar{{ ' dip' if dip }}" style="height:{{ ([4, (b.win_rate - 30) / 50 * 180] | max) | round }}px"></span>
+                <span class="fr-pip-dots" aria-hidden="true">{% for i in range(6) %}<i{% if i < b.pips %} class="on"{% endif %}></i>{% endfor %}</span>
+                <span class="fr-pip-n">n={{ b.count }}</span>
+                <span class="fr-pip-roi">{{ signed(b.avg_roi) }}</span>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}<p class="fr-lede">No pip data yet.</p>{% endif %}
+    </div>
+
+    {% if is_ml and factor_stats %}
+    <div role="tabpanel" id="panel-factors" aria-labelledby="tab-factors" class="fr-panel" hidden>
+        <p class="fr-lede">How strongly each input lines up with the home team winning (correlation, r). Longer bars carry more of the load; red ones point the wrong way.</p>
+        <div class="fr-factors">
+            {% for f in factor_stats %}{% set fc = 'good' if f.corr >= 0.2 else ('warn' if f.corr >= 0.05 else ('bad' if f.corr < -0.05 else 'dim')) %}
+            <div class="fr-factor">
+                <span class="lbl">{{ f.label }}</span>
+                <span class="trk"><i class="{{ fc }}" style="width:{{ ([2, f.corr | abs / 0.35 * 100] | max) | round(0) }}%"></i></span>
+                <span class="fr-c-{{ fc }} r">{{ '+' if f.corr > 0 }}{{ f.corr }}</span>
+                <span class="fr-dim r">n={{ '{:,}'.format(f.n) }}</span>
+            </div>
+            {% endfor %}
+        </div>
+        <ul class="fr-legend">
+            <li><i class="good"></i>Pulling weight, r ≥ 0.2</li>
+            <li><i class="warn"></i>Weak, 0.05–0.2</li>
+            <li><i class="dim"></i>Dead weight, under 0.05</li>
+            <li><i class="bad"></i>Backfiring, negative</li>
+        </ul>
+    </div>
+    {% endif %}
+
+    {% if has_signal %}
+    <div role="tabpanel" id="panel-signal" aria-labelledby="tab-signal" class="fr-panel" hidden>
+        <p class="fr-lede">Every way the picks have been sliced. "vs avg" is win rate against all picks with a price ({{ baseline_wr if baseline_wr is not none else '—' }}% win, {{ baseline_roi if baseline_roi is not none else '—' }}% ROI). Faded rows have under 20 games: something to watch, not something to act on.</p>
+        {% if fav_dog_stats %}
+        <div class="fr-favdog">
+            {% for fd in fav_dog_stats %}
+            <div><span class="fr-label">Model on the {{ fd.type | lower }}</span><span class="fr-num">{{ signed(fd.avg_roi) }}</span><span class="fr-sub">ROI{% if fd.count %}, {{ fd.count }} picks{% endif %}</span></div>
+            {% endfor %}
+        </div>
+        {% endif %}
+        <div class="fr-splits">
+            {% if spread_omen_bucket_stats and not is_ml %}
+            <article class="fr-split">
+                <h4>Spread Pick Score</h4><p>Higher scores should cover more often.</p>
+                <table class="fr-mini"><thead><tr><th scope="col">Score</th><th scope="col" class="r">Picks</th><th scope="col" class="r">Win</th><th scope="col" class="r">ROI</th></tr></thead>
+                <tbody>{% for s in spread_omen_bucket_stats %}<tr{% if s.count < 20 %} class="thin"{% endif %}><th scope="row">{{ s.label }}</th><td class="r">{{ s.count }}</td><td class="r">{{ s.win_rate }}%</td><td class="r">{{ roi_bar(s.avg_roi) }}</td></tr>{% endfor %}</tbody></table>
+            </article>
+            {% endif %}
+            {% if rank_stats %}{{ split_card('Daily pick rank', 'Does the #1 pick of the day beat #2 and #3?', rank_stats, 'rank', 'Rank') }}{% endif %}
+            {% if score_bucket_stats %}{{ split_card('Composite score', 'Grades: A 0.60+, B 0.50+, C 0.25+.', score_bucket_stats, 'label', 'Score') }}{% endif %}
+            {% if market_agree_stats %}{{ split_card('Model vs the opening line', "Model's chance minus DraftKings' vig-free opener.", market_agree_stats, 'label', 'Gap') }}{% endif %}
+            {% if closing_dist_stats %}{{ split_card('Model vs the closing line', "Model's chance minus the vig-free close.", closing_dist_stats, 'label', 'Gap') }}{% endif %}
+            {% if consensus_stats %}{{ split_card('Factor agreement', 'Share of the big factors pointing at the pick.', consensus_stats, 'label', 'Aligned') }}{% endif %}
+            {% if travel_stats %}{{ split_card('Away-team travel', 'Exploratory; not an input to the model.', travel_stats, 'label', 'Miles') }}{% endif %}
+            {% if dow_stats %}
+            {% call split_card('Day of week', 'Exploratory. The live correction is what actually nudges picks.', dow_stats, 'label', 'Day') %}
+            {% set ns = namespace(chips=[]) %}
+            {% for d in dow_stats %}{% set dl = spread_dow_stat(d.label, sport) if bet_type == 'spread' else dow_stat(d.label, sport) %}{% if dl.correction %}{% set ns.chips = ns.chips + [(d.label, (dl.correction * 25) | round(1))] %}{% endif %}{% endfor %}
+            {% if ns.chips %}<p class="fr-note">Live corrections: {% for lbl, v in ns.chips %}<span class="fr-chip">{{ lbl }} {{ signed(v, ' pts') }}</span>{% endfor %}<span class="fr-dim"> · approximate shift at a 50/50 game, full history</span></p>{% else %}<p class="fr-note">No live correction: no day has cleared the sample floor.</p>{% endif %}
+            {% endcall %}
+            {% endif %}
+        </div>
+
+        {% if firing_stats %}
+        <article class="fr-split wide">
+            <h4>Top picks per day</h4>
+            <p>Only the day's best N by {{ 'Sharp Score' if rank_comparison_primary == 'phantom' else 'Pick Score' }}, {{ fire_total }} games over {{ fire_days }} days.</p>
+            <div class="gy-table-wrap"><table class="fr-mini">
+                <thead><tr><th scope="col">Selection</th><th scope="col" class="r">Games</th><th scope="col" class="r">Win</th><th scope="col" class="r">vs avg</th><th scope="col" class="r">Avg edge</th><th scope="col" class="r">ROI</th><th scope="col" class="r">ROI vs avg</th></tr></thead>
+                <tbody>{% for r in firing_stats %}<tr{% if r.n_pick is none %} class="base"{% elif r.count < 20 %} class="thin"{% endif %}><th scope="row">{{ r.label }}</th><td class="r">{{ r.count }}</td><td class="r">{{ r.win_rate }}%</td><td class="r">{{ signed(r.lift_wr, ' pts') }}</td><td class="r">{{ signed(r.avg_edge) }}</td><td class="r">{{ roi_bar(r.avg_roi) }}</td><td class="r">{{ signed(r.lift_roi, ' pts') }}</td></tr>{% endfor %}</tbody>
+            </table></div>
+            {% if firing_bucket_stats %}
+            <div class="gy-table-wrap"><table class="fr-mini" style="margin-top:14px">
+                <thead><tr><th scope="col">Score</th><th scope="col" class="r">All picks</th><th scope="col" class="r">ROI</th><th scope="col" class="r">Top 3 a day</th><th scope="col" class="r">ROI</th></tr></thead>
+                <tbody>{% for b in firing_bucket_stats if b.all_n > 0 %}<tr><th scope="row">{{ b.label }}</th><td class="r">{{ b.all_n }}</td><td class="r">{{ roi_bar(b.all_roi) }}</td><td class="r">{{ b.rec_n }}</td><td class="r">{{ roi_bar(b.rec_roi) }}</td></tr>{% endfor %}</tbody>
+            </table></div>
+            {% endif %}
+        </article>
+        {% endif %}
+
+        {% if rank_comparison and rank_comparison_n > 0 %}
+        <article class="fr-split wide">
+            <h4>Pick Score vs Sharp Score</h4>
+            <p>Two ways to rank the same {{ rank_comparison_n }} games. {{ sport }} ★ picks rank by <strong>{{ 'Sharp Score' if rank_comparison_primary == 'phantom' else 'Pick Score' }}</strong>. Pick Score weighs factor agreement and edge; Sharp Score adds line movement.</p>
+            <div class="gy-table-wrap"><table class="fr-mini">
+                <thead><tr><th scope="col" rowspan="2">Bucket</th><th scope="colgroup" colspan="3" class="c">Pick Score{{ ' ★' if rank_comparison_primary == 'omen' }}</th><th scope="colgroup" colspan="3" class="c">Sharp Score{{ ' ★' if rank_comparison_primary == 'phantom' }}</th></tr>
+                <tr><th scope="col" class="r">n</th><th scope="col" class="r">Win</th><th scope="col" class="r">ROI</th><th scope="col" class="r">n</th><th scope="col" class="r">Win</th><th scope="col" class="r">ROI</th></tr></thead>
+                <tbody>{% for row in rank_comparison %}<tr><th scope="row">{{ row.label }}</th><td class="r">{{ row.omen.n }}</td><td class="r">{{ row.omen.wr ~ '%' if row.omen.wr is not none else '—' }}</td><td class="r">{{ signed(row.omen.roi) }}</td><td class="r">{{ row.phantom.n }}</td><td class="r">{{ row.phantom.wr ~ '%' if row.phantom.wr is not none else '—' }}</td><td class="r">{{ signed(row.phantom.roi) }}</td></tr>{% endfor %}</tbody>
+            </table></div>
+        </article>
+        {% endif %}
+
+        {% if movement_stats %}
+        <article class="fr-split wide">
+            <h4>How the line moved</h4>
+            <p>Shape of the pregame moneyline move on the model's side, from {{ movement_n_total }} games with price history. "For" means the price moved toward the pick. Weight is what the profile would add to the Pick Score; it stays at 0.5 until a profile has 5+ graded games.</p>
+            <div class="gy-table-wrap"><table class="fr-mini">
+                <thead><tr><th scope="col">Profile</th><th scope="col" class="r">Games</th><th scope="col" class="r">Win</th><th scope="col" class="r">ROI</th><th scope="col" class="r">Weight</th></tr></thead>
+                <tbody>{% for row in movement_stats %}<tr{% if row.n < 20 %} class="thin"{% endif %}><th scope="row">{{ row.label | replace('_', ' ') | capitalize }}</th><td class="r">{{ row.n }}</td><td class="r">{{ row.wr ~ '%' if row.wr is not none else '—' }}</td><td class="r">{{ roi_bar(row.roi) }}</td><td class="r">{{ movement_weights.get(row.label, 0.5) }}</td></tr>{% endfor %}</tbody>
+            </table></div>
+            <details class="fr-more"><summary>What the profiles mean</summary>
+                <dl>
+                    <dt>Early sharp</dt><dd>Most of the move happens early, then flat.</dd>
+                    <dt>Late sharp</dt><dd>Flat early, moves near the close.</dd>
+                    <dt>Sustained</dt><dd>Steady drift the whole window.</dd>
+                    <dt>Reversal</dt><dd>Moves one way, then retraces; direction is the net result.</dd>
+                    <dt>Minimal</dt><dd>Only two snapshots, so the shape is unknown but the direction isn't.</dd>
+                    <dt>Flat</dt><dd>Three or more snapshots, net move under half a point.</dd>
+                    <dt>Static / No data</dt><dd>One pregame snapshot, or none.</dd>
+                </dl>
+            </details>
+        </article>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {# Paper ledger #}
+    {% if paper %}
+    {% set clv_unit = ' pp' if P.market == 'ml' else ' pts' %}
+    {% set has_rec = P.market != 'total' %}
+    <div role="tabpanel" id="panel-ledger" aria-labelledby="tab-ledger" class="fr-panel" hidden>
+        <div class="fr-ledger-head">
+            <p class="fr-lede">The model's {{ market_word }} side on every {{ sport }} game, priced {{ 'an hour before start' if P.snap == 't60' else 'the moment it was first recommended' }} and graded automatically. Nothing is cherry-picked.</p>
+            <div class="fr-ledger-controls">
+                {% set _pq = request.args.to_dict() %}
+                {% if has_rec %}
+                <div class="gy-seg" role="group" aria-label="Price captured">
+                    {% for code, label in [('t60', 'Hour before'), ('first_rec', 'First rec')] %}{% set _ = _pq.update({'snap': code}) %}
+                    <a href="{{ url_for('model_performance', **_pq) }}#ledger" class="gy-seg-a{{ ' on' if P.snap == code }}"{% if P.snap == code %} aria-current="true"{% endif %}>{{ label }}</a>
                     {% endfor %}
                 </div>
+                {% endif %}
+                {% set _pq = request.args.to_dict() %}
+                {% if P.snap == 't60' and has_rec %}
+                <div class="gy-seg" role="group" aria-label="Pool">
+                    {% for code, label in [('rec', '★ picks'), ('all', 'Every game')] %}{% set _ = _pq.update({'pool': code}) %}
+                    <a href="{{ url_for('model_performance', **_pq) }}#ledger" class="gy-seg-a{{ ' on' if P.pool == code }}"{% if P.pool == code %} aria-current="true"{% endif %}>{{ label }}</a>
+                    {% endfor %}
+                </div>
+                {% endif %}
             </div>
-            <div class="mp-scatter-x mono"><span>{{ x0 | round | int }}%</span><span>predicted →</span><span>{{ x1 | round | int }}%</span></div>
         </div>
-        <div class="mp-cal-table gy-table-wrap">
-            <table class="gy-table mp-table">
-                <thead><tr><th scope="col">Confidence</th><th scope="col" class="r">{{ 'Games' if is_ml else 'Picks' }}</th><th scope="col" class="r">Actual</th><th scope="col" class="c">Miss (actual − pred)</th><th scope="col" class="r">ROI</th></tr></thead>
+        {% if not P.all.logged %}
+        <p class="fr-lede">Nothing logged yet. Picks are captured from {{ 'an hour before each start' if P.snap == 't60' else 'each new recommendation' }} and show up here as games finish.</p>
+        {% else %}
+        <div class="gy-table-wrap">
+            <table class="fr-table">
+                <thead><tr><th scope="col">Pool</th><th scope="col" class="r">Logged</th><th scope="col" class="r">Record</th><th scope="col" class="r">Win</th><th scope="col" class="r">ROI</th><th scope="col" class="r">Avg edge</th><th scope="col" class="r">Beat close</th><th scope="col" class="r">Avg CLV</th></tr></thead>
                 <tbody>
-                {% for b in cal_buckets %}
-                {% set err = b.error %}{% set cls = 'bad' if err | abs >= 5 else ('warn' if err | abs >= 2 else 'good') %}
-                <tr>
-                    <th scope="row" class="mono">{{ b.label }}</th>
-                    <td class="r mono muted">{{ b.count }}</td>
-                    <td class="r mono">{{ b.actual }}%</td>
-                    <td><div class="mp-miss"><div class="mp-miss-bar"><span class="neg">{% if err < 0 %}<i class="{{ cls }}" style="width:{{ ([err | abs / 13 * 100, 100] | min) | round }}%;"></i>{% endif %}</span><span class="pos">{% if err > 0 %}<i class="{{ cls }}" style="width:{{ ([err / 13 * 100, 100] | min) | round }}%;"></i>{% endif %}</span></div><span class="mono mp-c-{{ cls }}">{{ '+' if err > 0 }}{{ err }}</span></div></td>
-                    <td class="r mono" style="color:{{ 'var(--text-muted)' if b.avg_roi is none else ('var(--win)' if b.avg_roi > 0 else 'var(--loss)') }};">{% if b.avg_roi is not none %}{{ '+' if b.avg_roi > 0 }}{{ b.avg_roi }}%{% else %}—{% endif %}</td>
+                {% set pools = ([('★ picks', P.rec), ('Every game', P.all)] if P.snap == 't60' else [('★ picks', P.rec)]) if has_rec else [('Every game', P.all)] %}
+                {% for name, x in pools %}
+                <tr{% if has_rec and (P.pool == 'rec') == loop.first %} class="on"{% endif %}>
+                    <th scope="row">{{ name }}</th>
+                    <td class="r">{{ x.logged }}{% if x.pending %} <span class="fr-dim">+{{ x.pending }} live</span>{% endif %}</td>
+                    <td class="r">{{ x.wins }}–{{ x.losses }}{% if x.pushes %}–{{ x.pushes }}{% endif %}</td>
+                    <td class="r">{{ x.win_rate ~ '%' if x.win_rate is not none else '—' }}</td>
+                    <td class="r">{{ roi_bar(x.roi) }}</td>
+                    <td class="r">{{ (x.avg_edge ~ ' pts') if x.avg_edge is not none else '—' }}</td>
+                    <td class="r">{% if x.beat_close_pct is not none %}{{ x.beat_close_pct }}% <span class="fr-dim">n={{ x.beat_close_n }}</span>{% else %}—{% endif %}</td>
+                    <td class="r">{% set c = x.avg_clv_pts if P.market != 'ml' and x.avg_clv_pts is not none else x.avg_clv_prob %}{{ signed(c, clv_unit) }}</td>
                 </tr>
                 {% endfor %}
                 </tbody>
             </table>
         </div>
-        {% else %}<p class="small">No calibration buckets yet.</p>{% endif %}
-    </div>
+        <p class="fr-note">Beat close counts picks whose price{{ ' or line' if P.market != 'ml' }} beat the last pregame number. Above 50% is the earliest sign of real edge, long before ROI settles.{% if P.tracking_only and has_rec %} {{ sport }} is tracking only, so read the Every game row.{% endif %}</p>
 
-    {# Confidence pips #}
-    <div role="tabpanel" id="panel-pips" aria-labelledby="tab-pips" class="mp-panel" hidden>
-        <h3 class="mp-h3">Win rate by confidence pips</h3>
-        <p class="small">Same 1–6 pip scale shown on the game card chip. Should climb left to right; bars that dip break the scale. ROI underneath.</p>
-        {% if pip_rows %}
-        <div class="mp-pips" role="img" aria-label="{% for b in pip_rows %}{{ b.pips }} pips {{ b.win_rate }}%{{ ', ' if not loop.last }}{% endfor %}">
-            {% for b in pip_rows %}
-            {% set dip = not loop.first and b.win_rate < pip_rows[loop.index0 - 1].win_rate %}
-            <div class="mp-pip-col"><span class="mono{{ ' mp-c-warn' if dip }}">{{ b.win_rate }}%</span><span class="bar{{ ' dip' if dip }}" style="height:{{ ([4, (b.win_rate - 30) / 50 * 200] | max) | round }}px;"></span></div>
+        {% set sh = P.shadow %}
+        {% if sh.points | length > 1 %}
+        <h3 class="fr-h3">Shadow bankroll</h3>
+        <p class="fr-note" style="margin-top:0">Starts at {{ sh.start | int }} and replays {{ '★ picks' if P.pool == 'rec' and has_rec else 'every game' }} in start order. Full Kelly is capped at {{ (sh.kelly_cap * 100) | round | int }}% a bet (your Settings cap); flat stakes {{ (sh.start * sh.flat_pct) | round(1) }}u.</p>
+        <div class="fr-bank">
+            {% for key, name in [('full', 'Full Kelly'), ('half', 'Half Kelly'), ('flat', 'Flat')] %}
+            <div class="fr-bank-{{ key }}"><span class="fr-label"><i></i>{{ name }}</span><span class="fr-num">{{ sh.final[key] }}</span><span class="fr-sub">worst drawdown {{ sh.max_drawdown[key] }}%</span></div>
             {% endfor %}
         </div>
-        <div class="mp-pips mp-pip-labels">
-            {% for b in pip_rows %}
-            <div><strong>{{ b.pips }}/6</strong><span class="mono small">n={{ b.count }}</span><span class="mono" style="color:{{ 'var(--text-muted)' if b.avg_roi is none else ('var(--win)' if b.avg_roi > 0 else 'var(--loss)') }};">{% if b.avg_roi is not none %}{{ '+' if b.avg_roi > 0 }}{{ b.avg_roi }}% ROI{% else %}—{% endif %}</span></div>
-            {% endfor %}
-        </div>
-        {% else %}<p class="small">No pip data yet.</p>{% endif %}
-    </div>
-
-    {% if is_ml and factor_stats %}
-    <div role="tabpanel" id="panel-factors" aria-labelledby="tab-factors" class="mp-panel mp-split" hidden>
-        <div style="flex:2 1 460px; min-width:0;">
-            <h3 class="mp-h3">Factor correlation with home wins</h3>
-            <p class="small">Pearson r between each factor's contribution and the home team winning.</p>
-            <div class="mp-factors">
-                {% for f in factor_stats %}
-                {% set fc = 'good' if f.corr >= 0.2 else ('warn' if f.corr >= 0.05 else ('bad' if f.corr < -0.05 else 'dim')) %}
-                <div class="mp-factor">
-                    <span class="lbl">{{ f.label }}</span>
-                    <span class="trk"><i class="{{ fc }}" style="width:{{ ([2, f.corr | abs / 0.35 * 100] | max) | round(0) }}%;"></i></span>
-                    <span class="mono mp-c-{{ fc }}">{{ '+' if f.corr > 0 }}{{ f.corr }}</span>
-                    <span class="mono small">n={{ '{:,}'.format(f.n) }}</span>
-                </div>
-                {% endfor %}
-            </div>
-        </div>
-        <div class="mp-legend">
-            <div><span class="sw good"></span>Pulling weight (r ≥ 0.2)</div>
-            <div><span class="sw warn"></span>Weak (0.05–0.2)</div>
-            <div><span class="sw dim"></span>Dead weight (under 0.05)</div>
-            <div><span class="sw bad"></span>Backfiring (negative)</div>
-        </div>
+        <div class="fr-chart"><canvas id="chartShadow" role="img" aria-label="Shadow bankroll: full Kelly ends at {{ sh.final.full }}, half Kelly at {{ sh.final.half }}, flat at {{ sh.final.flat }}, from {{ sh.start | int }}"></canvas></div>
+        <script type="application/json" id="shadowData">{{ sh.points | tojson }}</script>
+        {% endif %}
+        {% endif %}
     </div>
     {% endif %}
 
-    {% if has_signal %}
-    <div role="tabpanel" id="panel-signal" aria-labelledby="tab-signal" class="mp-panel" hidden>
-        <h3 class="mp-h3">How the {{ 'Pick Score' if is_ml else 'Spread Pick Score' }} reads the market</h3>
-        <p class="small">Odds, line movement, edge and situational splits. Thin samples are noisy, not a verdict.</p>
-        {% if fav_dog_stats %}
-        <div class="mp-signal-tiles">
-            {% for fd in fav_dog_stats %}
-            <div class="set-mini"><span class="gy-kpi-label">{{ fd.type }} ROI</span><span class="mono" style="font-size:1.5rem; color:{{ 'var(--win)' if fd.avg_roi and fd.avg_roi > 0 else 'var(--loss)' }};">{{ '+' if fd.avg_roi and fd.avg_roi > 0 }}{{ fd.avg_roi if fd.avg_roi is not none else '—' }}%</span><span class="small">model picks on the market {{ fd.type | lower }}</span></div>
-            {% endfor %}
-        </div>
-        {% endif %}
-        {% if spread_omen_bucket_stats and not is_ml %}
-        <div class="gy-table-wrap" style="margin-bottom:14px;">
-            <table class="gy-table mp-table">
-                <thead><tr><th scope="col">Spread Pick Score</th><th scope="col" class="r">Picks</th><th scope="col" class="r">Win rate</th><th scope="col" class="r">ROI</th></tr></thead>
-                <tbody>{% for s in spread_omen_bucket_stats %}<tr><th scope="row" class="mono">{{ s.label }}</th><td class="r mono muted">{{ s.count }}</td><td class="r mono">{{ s.win_rate }}%</td><td class="r mono" style="color:{{ 'var(--text-muted)' if s.avg_roi is none else ('var(--win)' if s.avg_roi > 0 else 'var(--loss)') }};">{% if s.avg_roi is not none %}{{ '+' if s.avg_roi > 0 }}{{ s.avg_roi }}%{% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
-            </table>
-        </div>
-        {% endif %}
-        {% include "_model_signal_tables.html" %}
-    </div>
-    {% endif %}
-
+    {# Recent slates #}
     {% if pred_days %}
     {% set days_asc = pred_days | reverse | list %}
     {% set n_c = pred_days | sum(attribute='wins') %}{% set n_g = pred_days | sum(attribute='total') %}
-    <div role="tabpanel" id="panel-recent" aria-labelledby="tab-recent" class="mp-panel" hidden>
-        <div class="gy-h2-row" style="margin-bottom:14px;">
-            <h3 class="mp-h3" style="margin:0;">Last {{ pred_days | length }} slates · <span class="mono" style="color:{{ 'var(--win)' if n_g and n_c / n_g >= 0.55 else 'var(--text)' }};">{{ n_c }}/{{ n_g }} correct ({{ (n_c / n_g * 100) | round | int if n_g else 0 }}%)</span></h3>
-            <span class="small">Pick a night to see its games</span>
-        </div>
-        <div class="mp-days" role="group" aria-label="Slates">
-            {% for day in days_asc %}
-            {% set p = day.wins / day.total if day.total else 0 %}
-            <button type="button" class="mp-day {{ 'all' if p == 1 else ('most' if p >= 0.6 else ('half' if p >= 0.5 else 'low')) }}{{ ' on' if loop.last }}" aria-pressed="{{ 'true' if loop.last else 'false' }}" data-day="{{ loop.index0 }}" title="{{ day.date_label }}">
-                <span class="d">{{ day.date_label.split(' ')[-1] }}</span><span class="mono">{{ day.wins }}/{{ day.total }}</span>
+    <div role="tabpanel" id="panel-recent" aria-labelledby="tab-recent" class="fr-panel" hidden>
+        <p class="fr-lede">Last {{ pred_days | length }} slates: <strong>{{ n_c }} of {{ n_g }} right ({{ (n_c / n_g * 100) | round | int if n_g else 0 }}%)</strong>. Pick a day.</p>
+        <div class="fr-days" role="group" aria-label="Slates">
+            {% for day in days_asc %}{% set p = day.wins / day.total if day.total else 0 %}
+            <button type="button" class="fr-day {{ 'hi' if p >= 0.6 else ('mid' if p >= 0.5 else 'lo') }}" aria-pressed="{{ 'true' if loop.last else 'false' }}" data-day="{{ loop.index0 }}">
+                <span>{{ day.date_label }}</span><strong>{{ day.wins }}/{{ day.total }}</strong>
             </button>
             {% endfor %}
         </div>
         {% for day in days_asc %}
-        <div class="mp-day-panel" data-day-panel="{{ loop.index0 }}"{% if not loop.last %} hidden{% endif %}>
-            <div class="gy-kpi-label" style="margin-bottom:10px;">{{ day.date_label }} · {{ day.wins }}/{{ day.total }} correct</div>
-    {% for p in day.games %}
-    <div class="pred-card">
-      <div class="pred-header">
-        <span class="pred-game">{{ p.away_team.split()[-1] }} @ {{ p.home_team.split()[-1] }}</span>
-        <span class="pred-pick-label">
-          Pick: <span class="pred-pick-team">{{ p.pick_team.split()[-1] }}{% if p.pick_line %} {{ p.pick_line }}{% endif %}</span>
-          {% if p.pick_prob %}<span style="color:var(--text-muted);font-weight:400;font-size:0.72rem;">({{ p.pick_prob }}%)</span>{% endif %}
-          {% if p.omen_score %}<span class="omen-badge">{{ 'PH' if p.score_kind == 'phantom' else 'OM' }} {{ p.omen_score }}</span>{% endif %}
-          {% if p.daily_rank %}<span style="font-size:0.68rem;color:var(--text-muted);margin-left:4px;">#{{ p.daily_rank }}</span>{% if p.phantom_rank %}<span style="font-size:0.68rem;color:var(--blue);margin-left:3px;">ph#{{ p.phantom_rank }}</span>{% endif %}{% endif %}
-        </span>
-        {% if p.pick_won %}
-        <span class="result-correct">✓ WIN</span>
-        {% else %}
-        <span class="result-wrong">✗ LOSS · {{ p.actual_winner.split()[-1] }} {{ 'covered' if p.pick_line else 'won' }}</span>
-        {% endif %}
-        {% if p.home_score is not none %}
-        <span class="pred-score">{{ p.away_score }}–{{ p.home_score }}</span>
-        {% endif %}
-      </div>
-      {% if p.factors %}
-      <button class="pred-factors-toggle" onclick="this.nextElementSibling.classList.toggle('open');this.textContent=this.nextElementSibling.classList.contains('open')?'▲ hide factors':'▼ {{ p.factors|length }} factors';">▼ {{ p.factors|length }} factors</button>
-      <div class="pred-factors">
-        {% for f in p.factors %}
-        <div class="pred-factor-row">
-          <span class="pf-ico {{ 'pf-helped' if f.helped else 'pf-hurt' }}">{{ '✓' if f.helped else '✗' }}</span>
-          <span class="pf-label">{{ f.label }}</span>
-          <span class="pf-dir">→ {{ p.home_team.split()[-1] if f.points_home else p.away_team.split()[-1] }}</span>
-          <span class="pf-val {{ 'pf-pos' if f.contrib > 0 else 'pf-neg' }}">{{ '+' if f.contrib > 0 else '' }}{{ f.contrib }}</span>
-        </div>
-        {% endfor %}
-      </div>
-      {% endif %}
-    </div>
-    {% endfor %}
-    
+        <div class="fr-slate" data-day-panel="{{ loop.index0 }}"{% if not loop.last %} hidden{% endif %}>
+            <ul class="fr-games">
+                {% for p in day.games %}
+                <li class="{{ 'w' if p.pick_won else 'l' }}">
+                    <span class="fr-res">{{ 'W' if p.pick_won else 'L' }}</span>
+                    <span class="fr-match">{{ p.away_team.split()[-1] }} @ {{ p.home_team.split()[-1] }}{% if p.home_score is not none %} <span class="fr-dim">{{ p.away_score }}–{{ p.home_score }}</span>{% endif %}</span>
+                    <span class="fr-pick">{{ p.pick_team.split()[-1] }}{% if p.pick_line %} {{ p.pick_line }}{% endif %}{% if p.pick_prob %} <span class="fr-dim">{{ p.pick_prob }}%</span>{% endif %}{% if p.daily_rank %} <span class="fr-chip">#{{ p.daily_rank }}</span>{% endif %}</span>
+                    {% if p.factors %}
+                    <details class="fr-why"><summary>Why</summary>
+                        <ul>{% for f in p.factors %}<li class="{{ 'ok' if f.helped else 'no' }}"><span>{{ f.label }}</span><span class="fr-dim">→ {{ p.home_team.split()[-1] if f.points_home else p.away_team.split()[-1] }}</span><span>{{ '+' if f.contrib > 0 }}{{ f.contrib }}</span></li>{% endfor %}</ul>
+                    </details>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ul>
         </div>
         {% endfor %}
     </div>
     {% endif %}
 
-    {% if trend_weeks and trend_weeks|length > 1 %}
-    <div role="tabpanel" id="panel-trend" aria-labelledby="tab-trend" class="mp-panel" hidden>
-        <h3 class="mp-h3">Weekly accuracy &amp; Brier</h3>
-        <p class="small">One point per Mon–Sun week. Hover for sample size — sparse weeks are noisy, not a verdict.</p>
-        <div style="height:240px;"><canvas id="chartTrend"></canvas></div>
+    {% if trend_weeks and trend_weeks | length > 1 %}
+    <div role="tabpanel" id="panel-trend" aria-labelledby="tab-trend" class="fr-panel" hidden>
+        <p class="fr-lede">Week by week. The top line is how often the model's favorite won; the dashed line is the home-field baseline. Bars below show the Brier gap to DraftKings: green weeks the model was sharper, red weeks the market was. Small weeks are noisy; hover for the count.</p>
+        <div class="fr-chart"><canvas id="chartTrend" role="img" aria-label="Weekly win rate and Brier gap to DraftKings"></canvas></div>
+        <div class="fr-chart sm"><canvas id="chartGap" role="img" aria-label="Weekly Brier gap to DraftKings"></canvas></div>
         <script type="application/json" id="trend-data">{{ trend_weeks | tojson }}</script>
     </div>
     {% endif %}
 </section>
 {% else %}
-<div class="card mp-empty">No resolved {{ 'predictions' if is_ml else bet_type ~ ' picks' }} yet — check back after tonight's games finish.</div>
+<div class="card fr-empty">No graded {{ 'predictions' if is_ml else market_word ~ ' picks' }} yet. Check back after tonight's games.</div>
+{% endif %}
 {% endif %}
 
-{% endif %}
+<details class="fr-key">
+    <summary>How to read this page</summary>
+    <dl>
+        <dt>Picks right</dt><dd>How often the side the model favored won.</dd>
+        <dt>Brier score</dt><dd>How close the stated win chances were to what happened. Lower is better; 0.25 is a coin flip. The fairest head-to-head with DraftKings, because it rewards being right about how likely, not just who.</dd>
+        <dt>ROI</dt><dd>Profit per dollar if you'd bet every pick at the price stored when it was made.</dd>
+        <dt>Closing line</dt><dd>The last price before the game. Getting a better number than the close is the strongest early sign a pick was smart, win or lose.</dd>
+        <dt>Kelly</dt><dd>Stakes more when the edge is bigger; capped in Settings.</dd>
+        <dt>Pick Score / Sharp Score</dt><dd>0–100 scores that rank the day's picks. Sharp Score also weighs line movement.</dd>
+    </dl>
+</details>
 </div>
 
-{% if trend_weeks and trend_weeks|length > 1 %}
-<script>
-window.mpDrawTrend = function () {
-  if (window.mpTrendDrawn) return; window.mpTrendDrawn = true;
-  var el = document.getElementById('trend-data');
-  if (!el) return;
-  var weeks = JSON.parse(el.textContent);
-  var ctx = document.getElementById('chartTrend');
-  if (!ctx) return;
-
-  Chart.defaults.color       = '#A89EA9';
-  Chart.defaults.borderColor = 'rgba(154,147,173,0.12)';
-  Chart.defaults.font.family = "'Archivo', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif";
-  Chart.defaults.font.size   = 11;
-
-  var orange = '#c83803', blue = '#7B5BE2';
-  var labels = weeks.map(function (w) { return w.label; });
-  var wr     = weeks.map(function (w) { return w.win_rate; });
-  var brier  = weeks.map(function (w) { return w.brier; });
-  var counts = weeks.map(function (w) { return w.count; });
-
-  new Chart(ctx, {
-    type: 'line',
-    data: {
-      labels: labels,
-      datasets: [
-        { label: 'Win rate %', data: wr, yAxisID: 'y', borderColor: orange,
-          backgroundColor: 'rgba(255,122,26,0.12)', borderWidth: 2,
-          pointRadius: 2, tension: 0.25, fill: false },
-        { label: 'Brier score', data: brier, yAxisID: 'y1', borderColor: blue,
-          borderWidth: 2, borderDash: [4, 3], pointRadius: 2, tension: 0.25, fill: false },
-      ]
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: {
-        legend: { position: 'top', labels: { padding: 10, boxWidth: 12 } },
-        tooltip: {
-          backgroundColor: '#F2F3F6', borderColor: 'rgba(255,255,255,0.12)', borderWidth: 1,
-          titleColor: '#8F6944', bodyColor: '#A89EA9', padding: 10, cornerRadius: 6,
-          callbacks: {
-            afterBody: function (items) {
-              var n = counts[items[0].dataIndex];
-              return 'n=' + n + ' game' + (n === 1 ? '' : 's');
-            }
-          }
-        }
-      },
-      scales: {
-        x: { grid: { display: false } },
-        y:  { position: 'left',  ticks: { callback: function (v) { return v + '%'; } } },
-        y1: { position: 'right', grid: { drawOnChartArea: false }, suggestedMin: 0, suggestedMax: 0.3 },
-      }
-    }
-  });
-};
-</script>
-{% endif %}
-
-
 <script>
 (function () {
-  var el = document.getElementById('shadowData'), ctx = document.getElementById('chartShadow');
-  if (!el || !ctx || !window.Chart) return;
-  var pts = JSON.parse(el.textContent);
-  var series = [['full', 'Full Kelly', '#E8650A'], ['half', 'Half Kelly', '#6F5BE2'], ['flat', 'Flat', '#1FA37E']];
-  new Chart(ctx, {
-    type: 'line',
-    data: {
-      labels: pts.map(function (p, i) { return i; }),
-      datasets: series.map(function (s) {
-        return { label: s[1], data: pts.map(function (p) { return p[s[0]]; }), borderColor: s[2],
-                 backgroundColor: s[2], borderWidth: 2, pointRadius: 0, pointHoverRadius: 4,
-                 pointHoverBorderColor: '#F2F3F6', pointHoverBorderWidth: 2, tension: 0 };
-      })
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      interaction: { mode: 'index', intersect: false },
-      color: '#A89EA9',
-      font: { family: "'Archivo', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif", size: 11 },
-      plugins: {
-        legend: { position: 'top', labels: { color: '#A89EA9', padding: 10, boxWidth: 12 } },
-        tooltip: {
-          backgroundColor: '#F2F3F6', borderColor: 'rgba(255,255,255,0.12)', borderWidth: 1,
-          titleColor: '#8F6944', bodyColor: '#A89EA9', padding: 10, cornerRadius: 6,
-          callbacks: {
-            title: function (items) { var p = pts[items[0].dataIndex]; return p.pick ? (p.label + ' · ' + p.pick) : 'Start'; },
-            label: function (item) { return item.dataset.label + ': ' + item.parsed.y.toFixed(1); }
-          }
+    var CHART = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js';
+    var navy = '#0B162A', orange = '#C83803', muted = '#4A5468', grid = 'rgba(11,22,42,0.08)';
+    var loading = null;
+    function withChart(fn) {
+        if (window.Chart) return fn();
+        if (!loading) {
+            loading = new Promise(function (ok) { var s = document.createElement('script'); s.src = CHART; s.onload = ok; document.head.appendChild(s); });
         }
-      },
-      scales: {
-        x: { grid: { display: false }, ticks: { color: '#A89EA9', maxTicksLimit: 8 }, title: { display: true, text: 'picks settled', color: '#A89EA9' } },
-        y: { grid: { color: 'rgba(154,147,173,0.12)' }, ticks: { color: '#A89EA9' } }
-      }
+        loading.then(fn);
     }
-  });
-})();
-</script>
+    function base() {
+        Chart.defaults.color = muted;
+        Chart.defaults.borderColor = grid;
+        Chart.defaults.font.family = "'Archivo', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif";
+        Chart.defaults.font.size = 11;
+        Chart.defaults.plugins.tooltip.backgroundColor = navy;
+        Chart.defaults.plugins.tooltip.padding = 10;
+        Chart.defaults.plugins.tooltip.cornerRadius = 4;
+        Chart.defaults.plugins.legend.labels.boxWidth = 12;
+    }
+    var drawn = {};
+    var draw = {
+        trend: function () {
+            var weeks = JSON.parse(document.getElementById('trend-data').textContent);
+            var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+            var labels = weeks.map(function (w) { var d = (w.week || '').split('-'); return d.length === 3 ? MON[+d[1] - 1] + ' ' + (+d[2]) + ' \u2019' + d[0].slice(2) : w.label; });
+            var xTicks = { maxRotation: 0, autoSkip: true, maxTicksLimit: 8 };
+            var baseline = {{ base | tojson }};
+            new Chart(document.getElementById('chartTrend'), {
+                type: 'line',
+                data: { labels: labels, datasets: [
+                    { label: 'Favorite won', data: weeks.map(function (w) { return w.win_rate; }), borderColor: orange, backgroundColor: orange, borderWidth: 2.5, pointRadius: 2, tension: 0.25 },
+                    { label: 'Home-field baseline', data: weeks.map(function () { return baseline; }), borderColor: muted, borderDash: [4, 4], borderWidth: 1.5, pointRadius: 0, hidden: baseline === null }
+                ] },
+                options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+                    plugins: { legend: { position: 'top', align: 'start' }, tooltip: { callbacks: { afterBody: function (it) { var n = weeks[it[0].dataIndex].count; return n + ' game' + (n === 1 ? '' : 's'); } } } },
+                    scales: { x: { grid: { display: false }, ticks: xTicks }, y: { ticks: { callback: function (v) { return v + '%'; } } } } }
+            });
+            var gaps = weeks.map(function (w) { return w.vs_mkt; });
+            if (!gaps.some(function (g) { return g !== null; })) { document.getElementById('chartGap').parentNode.hidden = true; return; }
+            new Chart(document.getElementById('chartGap'), {
+                type: 'bar',
+                data: { labels: labels, datasets: [{ label: 'Brier gap to DraftKings', data: gaps,
+                    backgroundColor: gaps.map(function (g) { return g !== null && g < 0 ? '#11703F' : '#B3261E'; }), borderRadius: 2 }] },
+                options: { responsive: true, maintainAspectRatio: false,
+                    plugins: { legend: { display: false }, tooltip: { callbacks: { label: function (it) { var g = it.parsed.y; return (g < 0 ? 'Model sharper by ' : 'DraftKings sharper by ') + Math.abs(g).toFixed(3); } } } },
+                    scales: { x: { grid: { display: false }, ticks: xTicks }, y: { ticks: { maxTicksLimit: 4 } } } }
+            });
+        },
+        ledger: function () {
+            var el = document.getElementById('shadowData');
+            if (!el) return;
+            var pts = JSON.parse(el.textContent);
+            var series = [['full', 'Full Kelly', orange], ['half', 'Half Kelly', navy], ['flat', 'Flat', '#11703F']];
+            new Chart(document.getElementById('chartShadow'), {
+                type: 'line',
+                data: { labels: pts.map(function (p, i) { return i; }), datasets: series.map(function (s) {
+                    return { label: s[1], data: pts.map(function (p) { return p[s[0]]; }), borderColor: s[2], backgroundColor: s[2], borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0 };
+                }) },
+                options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+                    plugins: { legend: { position: 'top', align: 'start' }, tooltip: { callbacks: {
+                        title: function (it) { var p = pts[it[0].dataIndex]; return p.pick ? (p.label + ' · ' + p.pick) : 'Start'; },
+                        label: function (it) { return it.dataset.label + ': ' + it.parsed.y.toFixed(1); } } } },
+                    scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 8 }, title: { display: true, text: 'picks settled' } } } }
+            });
+        }
+    };
 
-<script>
-(function () {
-    var tabs = Array.from(document.querySelectorAll('.mp-tablist [role=tab]'));
-    function show(id) {
+    var tabs = Array.from(document.querySelectorAll('.fr-tabs [role=tab]'));
+    function show(id, push) {
+        if (!document.getElementById('panel-' + id)) return false;
         tabs.forEach(function (t) {
             var on = t.getAttribute('data-tab') === id;
             t.setAttribute('aria-selected', on ? 'true' : 'false');
             t.tabIndex = on ? 0 : -1;
-            var p = document.getElementById('panel-' + t.getAttribute('data-tab'));
-            if (p) p.hidden = !on;
+            document.getElementById('panel-' + t.getAttribute('data-tab')).hidden = !on;
         });
-        if (id === 'trend' && window.mpDrawTrend) window.mpDrawTrend();
+        if (draw[id] && !drawn[id]) { drawn[id] = true; withChart(function () { base(); draw[id](); }); }
+        if (push) history.replaceState(null, '', '#' + id);
+        return true;
     }
     tabs.forEach(function (t, i) {
-        t.addEventListener('click', function () { show(t.getAttribute('data-tab')); });
+        t.addEventListener('click', function () { show(t.getAttribute('data-tab'), true); });
         t.addEventListener('keydown', function (e) {
             var j = e.key === 'ArrowRight' ? i + 1 : (e.key === 'ArrowLeft' ? i - 1 : null);
             if (j === null) return;
             var n = tabs[(j + tabs.length) % tabs.length]; n.focus(); n.click();
         });
     });
-    document.querySelectorAll('[data-go-tab]').forEach(function (b) {
-        b.addEventListener('click', function () {
-            show(b.getAttribute('data-go-tab'));
-            document.querySelector('.mp-tabs').scrollIntoView({ behavior: 'smooth' });
+    document.querySelectorAll('[data-go-tab]').forEach(function (a) {
+        a.addEventListener('click', function (e) {
+            if (!show(a.getAttribute('data-go-tab'), true)) return;
+            e.preventDefault();
+            document.querySelector('.fr-deep').scrollIntoView({ behavior: 'smooth' });
         });
     });
-    document.querySelectorAll('.mp-day').forEach(function (b) {
+    if (location.hash) show(location.hash.slice(1), false);
+    document.querySelectorAll('.fr-day').forEach(function (b) {
         b.addEventListener('click', function () {
-            document.querySelectorAll('.mp-day').forEach(function (x) { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+            document.querySelectorAll('.fr-day').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
             document.querySelectorAll('[data-day-panel]').forEach(function (p) { p.hidden = p.getAttribute('data-day-panel') !== b.getAttribute('data-day'); });
         });
     });
