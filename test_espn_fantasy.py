@@ -391,5 +391,63 @@ class TestGameTime(unittest.TestCase):
             self.assertEqual(ef.free_agent_for('1', SEASON, WEEK, 23, NOW_MS)['id'], 83)
 
 
+class TestScout(unittest.TestCase):
+    """The matchup section: position battles, the opponent's holes, swing players."""
+
+    def setUp(self):
+        self.slots = {int(k): v for k, v in SLOTS.items() if int(k) not in ef.BENCH_SLOTS}
+        self.mine = ef.parse_roster({'roster': {'entries': roster()}}, SEASON, WEEK, SCHEDULE, NOW_MS)
+        theirs = roster()
+        theirs[4]['injuryStatus'] = 'OUT'          # their WR P5 (12.0) is out but starting
+        theirs[10]['playerPoolEntry']['player']['stats'][0]['appliedTotal'] = 9.5   # bench WR P11 would replace him
+        self.theirs = ef.parse_roster({'roster': {'entries': theirs}}, SEASON, WEEK, SCHEDULE, NOW_MS)
+        for ps in (self.mine, self.theirs):
+            ef._attach_live(ps, {})
+        self.dec = ef.build_decisions(self.mine, self.slots)
+        self.opp_starters = [p for p in self.theirs if p['slot'] not in ef.BENCH_SLOTS]
+        total = lambda lineup: ef._matchup_total(self.theirs, lineup, WEEK, [WEEK], self.slots, {})
+        self.my_pts, self.my_sd = ef._matchup_total(self.mine, self.dec['starters_best'], WEEK, [WEEK], self.slots, {})
+        self.o_pts, self.o_sd = total(self.opp_starters)
+        self.sc = ef.scout(self.dec, self.theirs, self.opp_starters, self.slots, total,
+                           self.my_pts, self.my_sd, self.o_pts, self.o_sd)
+
+    def test_battles_pair_every_starting_slot(self):
+        self.assertEqual(len(self.sc['battles']), sum(self.slots.values()))
+        qb = self.sc['battles'][0]
+        self.assertEqual(qb['label'], 'QB')
+        self.assertEqual((qb['mine']['id'], qb['theirs']['id']), (1, 1))
+        for b in self.sc['battles']:
+            if b['mine'] and b['theirs']:
+                self.assertIn(b['slot'], b['mine']['eligible'])
+                self.assertIn(b['slot'], b['theirs']['eligible'])
+
+    def test_their_out_starter_is_a_hole_and_fixing_it_lowers_your_chance(self):
+        holes = {h['out']['id']: h for h in self.sc['holes']}
+        self.assertIn(5, holes)
+        self.assertIsNotNone(holes[5]['in'])
+        self.assertLess(self.sc['win_if_fixed'], self.sc['win'])
+
+    def test_swing_players_move_your_chance_the_right_way(self):
+        self.assertEqual(len(self.sc['swing']), 3)
+        levers = [w['lever'] for w in self.sc['swing']]
+        self.assertEqual(levers, sorted(levers, reverse=True))
+        for w in self.sc['swing']:
+            if w['side'] == 'mine':
+                self.assertGreater(w['win_boom'], self.sc['win'])
+                self.assertLess(w['win_bust'], self.sc['win'])
+            else:
+                self.assertLess(w['win_boom'], self.sc['win'])
+                self.assertGreater(w['win_bust'], self.sc['win'])
+            self.assertGreaterEqual(w['bust'], 0.0)
+
+    def test_players_left_counts_only_games_not_over(self):
+        ps = [dict(p) for p in self.dec['starters_best'][:3]]
+        ps[0].update(game_state='post', actual=20.0, live_pts=20.0)
+        ps[1].update(game_state='in', actual=4.0, live_pts=10.0)
+        n, pts = ef._left(ps)
+        self.assertEqual(n, 2)
+        self.assertEqual(pts, round(6.0 + ps[2]['live_pts'], 1))
+
+
 if __name__ == '__main__':
     unittest.main()

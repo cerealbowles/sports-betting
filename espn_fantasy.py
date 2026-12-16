@@ -800,6 +800,79 @@ def _matchup_total(players, current_lineup, week, matchup_weeks, slot_counts, pl
     return pts, math.sqrt(var)
 
 
+SWING_Z = 1.2816   # boom / bust = a player's 90th / 10th percentile, the same range as lo / hi
+
+
+def _cdf(d, s):
+    return 0.5 * (1 + math.erf(d / (s or 1.0) / math.sqrt(2)))
+
+
+def _left(group):
+    """(players still to play, their projected points still to come)."""
+    left = [p for p in group if not p['out'] and p.get('game_state', 'pre') != 'post']
+    so_far = lambda p: (p.get('actual') or 0.0) if p.get('game_state') == 'in' else 0.0
+    return len(left), round(sum(p.get('live_pts', p['eff_proj']) - so_far(p) for p in left), 1)
+
+
+def scout(decisions, opp_players, opp_starters, slot_counts, opp_total, my_pts, my_sd, o_pts, o_sd):
+    """Your recommended lineup against the opponent's actual one.
+      battles  slot by slot, both players (live points once games start)
+      holes    their starters who are out or on bye, each with the bench
+               player their best lineup would bring in (or None)
+      win_if_fixed  your chance if they make those swaps (you're shown the
+               chance against the lineup they've actually set)
+      swing    the three starters, either side, whose game moves your
+               chance most: chance if they hit their 90th percentile vs
+               their 10th, everything else as projected
+      left_mine / left_theirs  (players still to play, points still to come)
+    `opp_total(lineup)` -> (points, sd) of their matchup with that lineup."""
+    mine_by, theirs_by = {}, {}
+    for r in decisions['rows']:
+        if r['player']:
+            mine_by.setdefault(r['slot'], []).append(r['player'])
+    for p in opp_starters:
+        theirs_by.setdefault(p['slot'], []).append(p)
+    battles = []
+    for s in STARTER_SLOT_ORDER:
+        a = mine_by.get(s, [])
+        b = sorted(theirs_by.get(s, []), key=lambda p: -p.get('live_pts', p['eff_proj']))
+        for i in range(max(len(a), len(b), slot_counts.get(s, 0))):
+            battles.append({'slot': s, 'label': SLOT_LABELS[s],
+                            'mine': a[i] if i < len(a) else None, 'theirs': b[i] if i < len(b) else None})
+
+    holes = [{'out': s['out'], 'in': s['in']}
+             for s in build_decisions(opp_players, slot_counts)['swaps']
+             if s['out'] and s['out']['out'] and not s['out']['locked']]
+    win_if_fixed = None
+    fixes = [h for h in holes if h['in']]
+    if fixes:
+        gone = {id(h['out']) for h in fixes}
+        f_pts, f_sd = opp_total([p for p in opp_starters if id(p) not in gone] + [h['in'] for h in fixes])
+        win_if_fixed = _cdf(my_pts - f_pts, math.hypot(my_sd, f_sd))
+
+    d, spread = my_pts - o_pts, math.hypot(my_sd, o_sd)
+    swing = []
+    for side, group in (('mine', decisions['starters_best']), ('theirs', opp_starters)):
+        sign = 1 if side == 'mine' else -1
+        for p in group:
+            sdp = 0.0 if p['out'] else sd(p) * p.get('live_sd_factor', 1.0)
+            if sdp < 0.5:
+                continue
+            rest = math.sqrt(max(spread ** 2 - sdp ** 2, 1e-6))
+            center = p.get('live_pts', p['eff_proj'])
+            up = SWING_Z * sdp
+            # Can't finish below zero, or below what's already on the board.
+            down = min(up, center - ((p.get('actual') or 0.0) if p.get('game_state') == 'in' else 0.0))
+            boom, bust = _cdf(d + sign * up, rest), _cdf(d - sign * down, rest)
+            swing.append({'player': p, 'side': side, 'boom': round(center + up, 1), 'bust': round(center - down, 1),
+                          'win_boom': boom, 'win_bust': bust, 'lever': abs(boom - bust)})
+    swing.sort(key=lambda x: -x['lever'])
+    return {'battles': battles, 'holes': holes, 'win_if_fixed': win_if_fixed, 'win': _cdf(d, spread),
+            'swing': swing[:3], 'left_mine': _left(decisions['starters_best']), 'left_theirs': _left(opp_starters),
+            'week_mine': round(sum(p.get('live_pts', p['eff_proj']) for p in decisions['starters_best']), 1),
+            'week_theirs': round(sum(p.get('live_pts', p['eff_proj']) for p in opp_starters), 1)}
+
+
 def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week, schedule, now_ms,
                weeks=None, future=None, fas=None, states=None):
     weeks, future, fas, states = weeks or [week], future or {}, fas or [], states or {}
@@ -841,6 +914,10 @@ def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week,
             lineup = [p for p in decisions['starters_now'] if p is not s['out']] + [s['in']]
             pts, sdv = _matchup_total(players, lineup, week, matchup_weeks, slot_counts, played.get(mine['id'], {}))
             s['win_before'], s['win_after'] = opp['win_now'], cdf(pts - o_pts, math.hypot(sdv, o_sd))
+        opp['scout'] = scout(decisions, opp_players, opp_starters, slot_counts,
+                             lambda lineup: _matchup_total(opp_players, lineup, week, matchup_weeks, slot_counts,
+                                                           played.get(opp_id, {})),
+                             best_pts, best_sd, o_pts, o_sd)
     remaining_matchup = [w for w in matchup_weeks if w >= week]
     rec = ((mine.get('record') or {}).get('overall') or {})
     return {

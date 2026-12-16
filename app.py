@@ -8823,6 +8823,12 @@ def nfl_start_sit():
         players.append(f)
       f['waiver_at'] = (datetime.fromtimestamp(f['waiver_ms'] / 1000, timezone.utc).astimezone(_ET)
                         if f.get('waiver_ms') else None)
+    # The opponent's starters (and anyone they'd bring in) on the matchup section.
+    sc = (lg.get('opponent') or {}).get('scout') or {}
+    for p in [b['theirs'] for b in sc.get('battles', []) if b['theirs']] + [h['in'] for h in sc.get('holes', []) if h['in']]:
+      if id(p) not in seen:
+        seen.add(id(p))
+        players.append(p)
   profile = _nfl_league_defense_profile(season) if players else {}
   since = (datetime.now(timezone.utc) - timedelta(days=7)).strftime('%Y-%m-%d')
   news = defaultdict(list)

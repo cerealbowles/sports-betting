@@ -150,6 +150,63 @@ ESPN_SWID_2={&lt;that login's SWID&gt;}</pre>
     {% endif %}
     {% endif %}
 
+    {% if o and o.scout %}{% set sc = o.scout %}
+    <div class="gd-sec"><h2>The matchup</h2><span>{{ 'Your lineup' if o.started else 'Your best lineup' }} vs {{ o.name }}</span></div>
+    {% for h in sc.holes %}
+    <div class="fix navy">
+        <span class="gd-flag navy"><b>Their hole</b></span>
+        <p>Their <span data-pid="{{ h.out.id }}"><button type="button" class="gd-pl">{{ h.out.name }}</button></span> is {{ 'on bye' if h.out.bye else 'ruled out' }}{% if h['in'] %}, so expect <span data-pid="{{ h['in'].id }}"><button type="button" class="gd-pl">{{ h['in'].name }}</button></span> ({{ h['in'].position }}, {{ '%.1f' | format(h['in'].eff_proj) }}) instead{% else %} and nobody on their bench can fill the slot{% endif %}.
+           {%- if loop.last and sc.win_if_fixed is not none %} Your {{ pct(sc.win) }} assumes they don't swap; if they do, it's {{ pct(sc.win_if_fixed) }}.{% endif %}</p>
+    </div>
+    {% endfor %}
+    {% if o.started %}<div class="sc-left">{{ tape_row('Players left', sc.left_mine[0], sc.left_theirs[0], '%d') }}{{ tape_row('Points to come', sc.left_mine[1], sc.left_theirs[1]) }}</div>{% endif %}
+    {% if sc.swing %}
+    <div class="sc-sub"><h3>Swing players</h3><span>Whose game moves your {{ pct(sc.win) }} the most</span></div>
+    <div class="sw-grid">
+    {% for w in sc.swing %}{% set p = w.player %}
+    {% set ends = [(w.win_bust, 'Held to ' ~ ('%.0f' | format(w.bust))), (w.win_boom, 'Hits ' ~ ('%.0f' | format(w.boom)))] | sort(attribute='0') %}
+    <article class="sw {{ w.side }}" data-pid="{{ p.id }}">
+        <div class="sw-who"><span class="sw-side">{{ 'Yours' if w.side == 'mine' else 'Theirs' }}</span><button type="button" class="gd-pl">{{ p.name }}</button> {{ tags(p) }}<div class="meta">{{ p.position }} · {{ meta(p) }}</div></div>
+        <div class="sw-track" role="img" aria-label="Your chance: {{ pct(ends[0][0]) }} if {{ p.name }} {{ ends[0][1] | lower }}, {{ pct(ends[1][0]) }} if {{ ends[1][1] | lower }}">
+            <i class="span" style="left:{{ pct(ends[0][0]) }};width:{{ ((ends[1][0] - ends[0][0]) * 100) | round(1) }}%"></i><i class="now" style="left:{{ pct(sc.win) }}"></i>
+        </div>
+        <div class="sw-ends">{% for v, lbl in ends %}<span class="{{ 'up' if v > sc.win else 'dn' }}"><b>{{ pct(v) }}</b>{{ lbl }}</span>{% endfor %}</div>
+    </article>
+    {% endfor %}
+    </div>
+    {% endif %}
+    <div class="sc-sub"><h3>Position by position</h3><span>{{ 'Points so far plus the rest projected' if o.started else 'Projected points' }}</span></div>
+    {% macro bt_player(p, side) -%}
+    <div class="bt-p {{ side }}"{% if p %} data-pid="{{ p.id }}"{% endif %}>
+        {%- if p %}{% set parts = p.name.split(' ') %}{% set ln = parts[-2] if parts | length > 2 and parts[-1] in ('Jr.', 'Sr.', 'II', 'III', 'IV') else parts[-1] %}
+        <button type="button" class="gd-pl"><span class="full">{{ p.name }}</span><span class="short">{{ p.name if p.position == 'D/ST' else parts[0][0] ~ '. ' ~ ln }}</span></button>{{ tags(p) }}
+        {% if p.game_state in ('in', 'post') %}<div class="meta">{{ p.game_label }} · {{ p.actual if p.actual is not none else '0.0' }} pts</div>
+        {% else %}<div class="meta long">{{ p.position }} · {{ meta(p) }}</div><div class="meta short">{{ p.position }}{% if p.kickoff %} · {{ p.kickoff.strftime('%a %-I:%M') }}{% endif %}</div>{% endif %}
+        {%- else %}<span class="bt-empty">Empty</span>{% endif -%}
+    </div>
+    {%- endmacro %}
+    <div class="gd-box bt">
+    {% for b in sc.battles %}{% set a, t = b.mine, b.theirs %}
+    {% set va, vt = (a.live_pts if a else 0), (t.live_pts if t else 0) %}
+        <div class="bt-row">
+            {{ bt_player(a, 'a') }}
+            <span class="bt-v a{{ ' edge' if va > vt }}">{{ '%.1f' | format(va) }}</span>
+            <span class="bt-slot">{{ b.label }}</span>
+            <span class="bt-v b{{ ' edge' if vt > va }}">{{ '%.1f' | format(vt) }}</span>
+            {{ bt_player(t, 'b') }}
+        </div>
+    {% endfor %}
+        <div class="bt-row tot">
+            <div class="bt-p a"><b>{{ lg.team_name }}</b></div>
+            <span class="bt-v a{{ ' edge' if sc.week_mine > sc.week_theirs }}">{{ '%.1f' | format(sc.week_mine) }}</span>
+            <span class="bt-slot">Wk {{ week }}</span>
+            <span class="bt-v b{{ ' edge' if sc.week_theirs > sc.week_mine }}">{{ '%.1f' | format(sc.week_theirs) }}</span>
+            <div class="bt-p b"><b>{{ o.name }}</b></div>
+        </div>
+    </div>
+    <p class="mu-key">Swing players: your chance if that player hits their 90th percentile or is held to their 10th, everything else as projected.{% if o.weeks | length > 1 %} Chances cover weeks {{ o.weeks | join('–') }}; the table is this week.{% endif %}</p>
+    {% endif %}
+
     <div class="gd-sec"><h2>{{ 'Your lineup' if o and o.started else 'Best lineup' }}</h2><span>{{ 'Points · projected' if o and o.started else 'Projected points' }}</span></div>
     <div class="gd-box">
     {% for r in lg.rows %}
