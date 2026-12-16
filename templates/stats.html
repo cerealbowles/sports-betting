@@ -42,13 +42,44 @@
 
 <div class="hub-cols">
 <div class="hub-main">
+{% if divisions %}
+{% set _clinch = {'x': 'Clinched a playoff spot', 'y': 'Clinched the division', 'z': 'Clinched a first-round bye', '*': 'Clinched the top seed', 'e': 'Eliminated'} %}
+{% macro pct(v) %}{% if v is none %}—{% elif v >= 99.95 %}100%{% elif v > 99 %}&gt;99%{% elif v < 1 and v > 0 %}&lt;1%{% else %}{{ v | round | int }}%{% endif %}{% endmacro %}
+<section class="nfl-divs" aria-labelledby="div-h">
+    <div class="gd-sec"><h2 id="div-h">Division races</h2><span>Odds from ESPN's FPI season simulations</span></div>
+    <div class="nfl-div-grid">
+    {% for name, teams in divisions %}
+    <article class="card nfl-div" aria-label="{{ name }}">
+        <h3>{{ name }}</h3>
+        <table>
+            <thead><tr><th scope="col">Team</th><th scope="col" class="r">W–L</th><th scope="col" class="r hide-xs">Div</th><th scope="col" class="r">GB</th><th scope="col" class="r" title="Chance to win the division">Div%</th><th scope="col" class="r" title="Chance to make the playoffs">Playoff%</th><th scope="col" class="r hide-xs" title="Chance to win the Super Bowl">SB%</th></tr></thead>
+            <tbody>
+            {% for r in teams %}{% set p = r.proj or {} %}
+            <tr class="{{ 'mine' if r.abbr == 'CHI' }}{{ ' out' if r.clincher == 'e' }}">
+                <th scope="row"><span class="nfl-div-team">{% if r.logo %}<img src="{{ r.logo }}" alt="" width="20" height="20" loading="lazy">{% endif %}{{ r.abbr }}{% if r.seed and r.seed <= 7 %}<span class="seed" title="Playoff seed if the season ended today">{{ r.seed }}</span>{% endif %}{% if r.clincher %}<span class="clinch {{ 'e' if r.clincher == 'e' else 'x' }}" title="{{ _clinch.get(r.clincher, r.clincher) }}">{{ r.clincher }}</span>{% endif %}</span></th>
+                <td class="r">{{ r.w }}–{{ r.l }}{% if r.otl %}–{{ r.otl }}{% endif %}</td>
+                <td class="r hide-xs">{{ r.div_record or '—' }}</td>
+                <td class="r">{{ r.gb or '—' }}</td>
+                <td class="r strong">{{ pct(p.div) }}</td>
+                <td class="r">{{ pct(p.playoffs) }}</td>
+                <td class="r hide-xs">{{ pct(p.sb) }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </article>
+    {% endfor %}
+    </div>
+    <p class="small nfl-div-key">Number after a team: its playoff seed if the season ended today. x clinched playoffs · y clinched division · z clinched bye · * top seed · e eliminated.</p>
+</section>
+{% endif %}
 <section class="card power-board" aria-labelledby="pb-h">
     <div class="hub-board-head">
         <h2 id="pb-h">The Power Board</h2>
         <span class="small">{{ rows | length }} teams{% if rows | selectattr('tonight') | list %} · <span style="color:var(--orange);">tonight's teams shaded</span>{% endif %}</span>
     </div>
     {% if groups | length > 1 %}
-    <div class="sport-chip-bar stats-group-filter" id="stats-group-filter" role="group" aria-label="Filter by {{ 'division' if sport in ('NHL', 'MLB') else 'conference' }}">
+    <div class="sport-chip-bar stats-group-filter" id="stats-group-filter" role="group" aria-label="Filter by {{ 'division' if sport in ('NHL', 'MLB', 'NFL') else 'conference' }}">
         <button type="button" class="sport-chip sport-chip-active" aria-pressed="true" onclick="statsFilterGroup('', this)">All</button>
         {% for g in groups %}<button type="button" class="sport-chip" aria-pressed="false" onclick="statsFilterGroup({{ g | tojson | forceescape }}, this)">{{ g }}</button>{% endfor %}
         {% if rows | selectattr('tonight') | list %}<button type="button" class="sport-chip" aria-pressed="false" onclick="statsFilterGroup('__tonight', this)">Tonight</button>{% endif %}

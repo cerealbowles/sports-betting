@@ -156,6 +156,7 @@
     </div>
     <ul class="hub-board-list">
     {% for g in all_games_today %}
+    {% if loop.first or g.sport != loop.previtem.sport %}<li class="hub-board-sport" data-sport="{{ g.sport }}">{{ g.sport }}<span>{{ all_games_today | selectattr('sport', 'equalto', g.sport) | list | length }}</span></li>{% endif %}
     <li data-sport="{{ g.sport }}">
         <a class="hub-board-row" href="{{ g.href or '#' }}">
             <span class="hub-board-status"><span class="hub-board-league">{{ g.sport }}</span>{{ status_cell(g) }}</span>

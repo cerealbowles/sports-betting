@@ -4847,10 +4847,13 @@ def _assemble_hub(results, today, ts):
       pick = _edge_by_matchup.get(g['matchup'])
       all_games_today.append({**g, 'sport': summary['sport'], 'icon': summary['icon'],
                               'edge_pick': pick})
+  # Grouped by sport (football first), then live → upcoming → final, then
+  # start time within each group.
   _status_rank = {'Live': 0, 'Preview': 1, 'Final': 2}
+  _sport_rank = {s: i for i, s in enumerate(('NFL', 'CFB', 'NBA', 'NHL', 'CBB', 'MLB', 'WNBA'))}
   all_games_today.sort(key=lambda g: (
+      _sport_rank.get(g['sport'], 99),
       _status_rank.get(g['status'], 1),
-      0 if g['edge_pick'] else 1,
       g['game_time_utc'] or ''))
   live_games_today = [g for g in all_games_today if g['status'] == 'Live']
 
@@ -5038,7 +5041,15 @@ def stats_page():
 
   ledger = _paper_record(sport)
 
-  return render_template('stats.html', today_display=today_display, sport=sport,
+  # NFL: the division races, each team with ESPN FPI's season-simulation odds.
+  divisions = []
+  if sport == 'NFL':
+    proj = standings_api.nfl_projections()
+    for r in rows:
+      r['proj'] = proj.get(r['abbr'])
+    for g in data['groups']:
+      divisions.append((g, sorted((r for r in rows if r['group'] == g), key=lambda r: r.get('group_order', 99))))
+  return render_template('stats.html', today_display=today_display, sport=sport, divisions=divisions,
                          sports=standings_api.SPORTS, season=data['season'], rows=rows,
                          groups=data['groups'], trends=trends, faceoff=faceoff, ledger=ledger,
                          subnav_sport=sport, ouija_targets=_cached_ouija_target_count() if sport == 'NFL' else None)

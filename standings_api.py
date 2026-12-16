@@ -162,12 +162,14 @@ def _espn_rows(sport):
     # season, so only pin the others.
     if season and sport != 'NBA':
         params['season'] = season
+    if sport == 'NFL':
+        params['level'] = 3   # divisions (AFC East ...) instead of conferences
     data = _get_json(_ESPN.format(path=_ESPN_PATHS[sport]), params)
     if not data:
         return None
     rows = []
     for group, entries in _espn_groups(data, []):
-        for e in entries:
+        for order, e in enumerate(entries):
             t = e.get('team', {})
             # CFB repeats every stat name per split (home/away/conference) —
             # first occurrence is the overall one, so never overwrite.
@@ -198,8 +200,43 @@ def _espn_rows(sport):
                 # NHL's ESPN strings carry a points suffix ("8-1-1, 0 PTS").
                 'l10': (disp('Last Ten Games') or '').split(',')[0] or None, 'streak': disp('streak'),
                 'form': form.get(name) or form.get(t.get('abbreviation', ''), []),
+                # Division race (NFL): ESPN's own order within the division,
+                # playoff seed, clinch/elimination code, games back, div record.
+                'group_order': order,
+                'seed': int(num('playoffSeed')) if num('playoffSeed') else None,
+                'clincher': disp('clincher') or None,
+                'gb': disp('gamesBehind'),
+                'div_record': disp('divisionRecord') or disp('vs. Div.'),
             })
     return {'season': season, 'rows': _finish(rows)}
+
+
+_FPI = 'https://site.web.api.espn.com/apis/fitt/v3/sports/football/nfl/powerindex'
+
+
+def nfl_projections():
+    """{team abbr: {'proj_w', 'proj_l', 'div', 'playoffs', 'sb'}} from ESPN's
+    Football Power Index season simulations (percentages 0-100). Cached like
+    the standings; {} if the feed is unreachable."""
+    def _load():
+        data = _get_json(_FPI, {'region': 'us', 'lang': 'en', 'view': 'projections'})
+        if not data:
+            return None
+        names = next((c.get('names') for c in data.get('categories', []) if c.get('name') == 'projections'), None)
+        if not names:
+            return None
+        out = {}
+        for t in data.get('teams', []):
+            vals = next((c.get('values') for c in t.get('categories', []) if c.get('name') == 'projections'), None)
+            if not vals:
+                continue
+            v = dict(zip(names, vals))
+            out[(t.get('team') or {}).get('abbreviation', '')] = {
+                'proj_w': v.get('projectedw'), 'proj_l': v.get('projectedl'),
+                'div': v.get('probwindiv'), 'playoffs': v.get('probmakeplayoffs'), 'sb': v.get('probwintitle'),
+            }
+        return out
+    return _cached('nfl_fpi_projections', _load) or {}
 
 
 # ── NHL ─────────────────────────────────────────────────────────────────────
