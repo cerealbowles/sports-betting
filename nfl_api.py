@@ -14,6 +14,7 @@ import nfl_boxscore_api
 import nfl_playbyplay_api
 import nfl_player_model
 import nfl_ensemble_model
+import market_anchor
 import season_log_store
 
 _ET = ZoneInfo('America/New_York')
@@ -786,8 +787,8 @@ def _build_game(event, team_stats, game_log, nfl_odds_map, prior_stats=None):
                                            game_date=event.get('date', '')[:13] or None)
 
     # Run the model
+    market_home_prob = game_odds.get('home_implied') if game_odds else None
     try:
-        market_home_prob = game_odds.get('home_implied') if game_odds else None
         model = nfl_model.predict(home, away, game_time_utc=event.get('date', ''),
                                    market_home_prob=market_home_prob)
         model['factors'].sort(key=lambda f: abs(f[1]), reverse=True)
@@ -851,6 +852,16 @@ def _build_game(event, team_stats, game_log, nfl_odds_map, prior_stats=None):
                 model['away_prob'] = round(1.0 - ensemble['home_prob'], 4)
         except Exception:
             model['blended'] = False
+
+    # Publish DraftKings' number nudged by the model, not the model alone:
+    # see market_anchor.py for the diagnosis behind it. raw_prob keeps the
+    # model's own opinion for grading and for refitting the weight.
+    if model is not None and market_home_prob is not None:
+        w = market_anchor.load_weight('NFL')
+        model['raw_prob'] = model['home_prob']
+        model['anchor_weight'] = w
+        model['home_prob'] = round(market_anchor.anchor(model['raw_prob'], market_home_prob, w), 4)
+        model['away_prob'] = round(1.0 - model['home_prob'], 4)
 
     espn_odds  = (comp.get('odds') or [{}])[0]
     odds_line  = espn_odds.get('details', '')

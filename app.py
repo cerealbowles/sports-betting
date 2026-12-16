@@ -56,6 +56,7 @@ import cbb_api
 import cbb_model
 import cbb_game_detail
 import injuries_api
+import market_anchor
 import market_edge_calibration
 import spread_proxy
 import spread_model
@@ -412,6 +413,9 @@ class GamePrediction(db.Model):
   rec_ev_pct     = db.Column(db.Float)
   rec_pick_rank  = db.Column(db.String(10))
   rec_pips       = db.Column(db.Integer)
+  # The model's own home win prob before market_anchor.py pulled it toward
+  # DraftKings (equals home_prob for sports that aren't anchored).
+  model_raw_prob = db.Column(db.Float)
   created_at     = db.Column(db.DateTime(timezone=True),
                              default=lambda: datetime.now(timezone.utc))
 
@@ -1262,6 +1266,7 @@ def ensure_column_exists():
     _add('game_predictions', 'rec_ev_pct',    'FLOAT DEFAULT NULL')
     _add('game_predictions', 'rec_pick_rank', 'TEXT DEFAULT NULL')
     _add('game_predictions', 'rec_pips',      'INTEGER DEFAULT NULL')
+    _add('game_predictions', 'model_raw_prob', 'FLOAT DEFAULT NULL')
 
     # "Last N games for this team" lookups (nfl_stats_db._recent_team_game_rows)
     # sort a team's whole history without these: ~550ms -> ~6ms per 32-team page.
@@ -3677,6 +3682,11 @@ def _upsert_predictions(schedule, sport='MLB'):
       away_name = (game.get('away') or {}).get('name', '')
       if not game_date or not home_name or not away_name:
         continue
+      # A schedule carrying a junk date (164 NFL/CFB rows dated 1993-01-31
+      # appeared on 2026-11-17) would log predictions that pollute every
+      # season stat; real games are always within about a year of today.
+      if abs((now.date() - datetime.strptime(game_date, '%Y-%m-%d').date()).days) > 400:
+        continue
 
       odds = game.get('odds') or {}
       pred = preds.get((game_date, home_name, away_name))
@@ -3695,6 +3705,7 @@ def _upsert_predictions(schedule, sport='MLB'):
         if model:
           pred.home_prob    = model.get('home_prob')
           pred.away_prob    = model.get('away_prob')
+          pred.model_raw_prob = model.get('raw_prob', model.get('home_prob'))
           new_h_odds        = odds.get('home_best')
           new_a_odds        = odds.get('away_best')
           # Capture opening odds the first time we see valid odds for this game.
@@ -11502,6 +11513,33 @@ def _resolve_pending_outcomes():
             print(f'[outcome-resolver] paper-pick settle failed: {e}', flush=True)
 
 
+def _recompute_market_anchor(sport):
+    """Refit how much of the model's disagreement with DraftKings an
+    anchored sport publishes (market_anchor.py). Uses the model's raw number
+    (model_raw_prob; home_prob on rows from before anchoring existed)."""
+    if not market_anchor.is_anchored(sport):
+        return
+    with app.app_context():
+        resolved = GamePrediction.query.filter(
+            GamePrediction.sport == sport,
+            GamePrediction.home_won.isnot(None),
+            GamePrediction.home_prob.isnot(None),
+            GamePrediction.home_odds.isnot(None),
+            GamePrediction.away_odds.isnot(None),
+        ).all()
+    records = []
+    for p in resolved:
+        vf_h, _ = _vig_free_implied(p.home_odds, p.away_odds)
+        if vf_h is None:
+            continue
+        raw = p.model_raw_prob if p.model_raw_prob is not None else p.home_prob
+        records.append((raw, vf_h, bool(p.home_won)))
+    prior = market_anchor.PRIOR_WEIGHT[sport]
+    weight, fitted, n = market_anchor.fit_weight(records, prior)
+    market_anchor.save_snapshot(sport, weight, fitted, n)
+    print(f'[market-anchor] {sport}: weight {weight:.3f} (fit {fitted}, prior {prior}, n={n})', flush=True)
+
+
 def _recompute_all_calibration(sport):
     """Run every sport-generic calibration/weighting pass for one sport.
     Mirrors the MLB-only block that used to be duplicated at each call site —
@@ -11511,6 +11549,7 @@ def _recompute_all_calibration(sport):
     _recompute_spread_omen_weights(sport)
     _recompute_team_bias(sport)
     _recompute_market_edge_shrink(sport)
+    _recompute_market_anchor(sport)
     _recompute_unified_rank_stats(sport)
     _recompute_movement_profiles(sport)
     _recompute_movement_weights(sport)
