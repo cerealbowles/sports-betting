@@ -55,13 +55,12 @@
    already rendered — reading it here would show the previous sport's icon
    for one navigation (e.g. clicking NBA still showing the NHL icon). #}
 {% set _sport_switch_active = (request.args.get('sport').upper() if request.endpoint == 'model_performance' and request.args.get('sport') else none) or subnav_sport or nav_last_sport or 'NFL' %}
-{# "Today" is the cross-sport hub at '/' — it no longer follows the
-   last-visited-sport cookie (that cookie/_sport_switch_active now only
-   picks which sport the Model nav link opens). #}
+{# Scores is the schedule of the sport you used last ('/' redirects there by
+   the last_sport cookie), so it's the active tab on every sport's schedule. #}
 {% set _today_href = url_for('index') %}
-{% set _today_active = request.endpoint == 'index' %}
+{% set _today_active = request.endpoint == 'index' or request.endpoint in _nav_schedule_endpoints.values() %}
 {% set _page_labels = {'model_performance': 'Model', 'settings_page': 'Settings', 'whispers_page': 'The Ticker', 'stats_page': 'Stats', 'search_page': 'Search'} %}
-{% set _page_label = 'Today' if _today_active else (_sport_switch_active if request.endpoint in _nav_schedule_endpoints.values() else _page_labels.get(request.endpoint, 'The Bear Den')) %}
+{% set _page_label = _sport_switch_active if request.endpoint in _nav_schedule_endpoints.values() else _page_labels.get(request.endpoint, 'The Bear Den') %}
 <div class="container">
 
     {% if not _embed %}

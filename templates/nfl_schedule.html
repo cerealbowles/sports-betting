@@ -1,134 +1,285 @@
 {% extends "base.html" %}
 {% block title %}NFL Week {{ week_ctx.week }} — The Bear Den{% endblock %}
 
+{% block head %}
+<style>
+/* ── NFL week page: a broadcast rundown. Navy hero with the division races,
+   then each game as a scorebug over its tale of the tape. ── */
+.wk-hero { margin-top: 4px; padding-bottom: 16px; }
+.wk-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wk-title h1 { margin: 0 6px 0 0; }
+.wk-title a, .wk-title .off { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; color: #fff; font-size: 1.3rem; text-decoration: none; border: 1px solid rgba(255,255,255,0.28); border-radius: 3px; }
+.wk-title a:hover { background: rgba(255,255,255,0.1); color: #fff; }
+.wk-title .off { opacity: 0.3; }
+.wk-title .now { font-size: 0.8rem; font-weight: 700; color: #FF6A2B; }
+.wk-title a.back { width: auto; height: auto; padding: 4px 0; border: 0; font-size: 0.8rem; font-weight: 700; color: #FF6A2B; }
+.wk-title a.back:hover { background: none; text-decoration: underline; }
+.wk-meta { margin: 6px 0 0; font-size: 0.85rem; color: rgba(255,255,255,0.8); }
+
+/* Division races still open: a strip that scrolls sideways on a phone. */
+.wk-races { display: flex; gap: 10px; margin: 16px 0 0; padding-bottom: 4px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; }
+.wk-races::-webkit-scrollbar { display: none; }
+.wk-race { flex: none; width: 214px; padding: 10px 12px; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.12); border-radius: 4px; scroll-snap-align: start; }
+.wk-race h3 { margin: 0 0 8px; font-size: 1rem; color: #fff; }
+.wk-race-row { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) 2.6rem; align-items: center; gap: 8px; margin-top: 5px; font-size: 0.8rem; }
+.wk-race-row b { font-weight: 800; }
+.wk-race-row .track { height: 7px; background: rgba(255,255,255,0.12); transform: skewX(var(--slant)); }
+.wk-race-row .track i { display: block; height: 100%; background: rgba(255,255,255,0.55); }
+.wk-race-row:first-of-type .track i { background: #FF6A2B; }
+.wk-race-row .pct { text-align: right; font-family: var(--font-display); font-stretch: 75%; font-style: italic; font-weight: 900; font-size: 1rem; }
+.wk-race-row .opp { grid-column: 2 / 4; margin-top: -2px; font-size: 0.7rem; color: rgba(255,255,255,0.6); }
+.wk-race.more { display: flex; align-items: center; justify-content: center; width: 120px; color: #fff; font-weight: 700; text-decoration: none; }
+.wk-race.more:hover { background: rgba(255,255,255,0.12); color: #fff; }
+
+.wk .gd-sec h2 { font-size: 1.7rem; }
+.wk .gd-sec .today { color: var(--orange); font-weight: 800; }
+.wk .gd-sec > a { font-size: 0.85rem; font-weight: 700; text-decoration: none; }
+.wk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 410px), 1fr)); gap: 14px; align-items: start; }
+
+/* The card. */
+.wkc { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.wkc.is-live { border-color: var(--orange); box-shadow: 0 0 0 1px var(--orange); }
+.wkc-bug { display: block; padding: 10px 14px 12px; background: var(--navy); color: #fff; text-decoration: none; }
+.wkc-bug:hover, .wkc-bug:focus-visible { color: #fff; background: #13213B; }
+.wkc-bug:focus-visible { outline: 3px solid #FF6A2B; outline-offset: -3px; }
+.wkc-when { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 0.78rem; color: rgba(255,255,255,0.75); }
+.wkc-status { font-family: var(--font-display); font-stretch: 75%; font-style: italic; font-weight: 900; font-size: 1rem; color: #fff; white-space: nowrap; }
+.wkc-status .game-time { color: inherit; font-weight: inherit; }
+.wkc-live { display: inline-block; margin-right: 4px; padding: 1px 6px; background: var(--orange); color: #fff; transform: skewX(var(--slant)); font-weight: inherit; }
+.wkc-wx { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wkc-head { margin: 6px 0 2px; font-size: 0.9rem; font-weight: 700; line-height: 1.3; color: #fff; }
+.wkc-cols, .wkc-team { display: grid; grid-template-columns: 34px minmax(0, 1fr) 54px 50px; align-items: center; gap: 10px; }
+.wkc-cols { margin-top: 8px; font-size: 0.64rem; font-weight: 700; color: rgba(255,255,255,0.55); }
+.wkc-cols span:nth-child(2) { grid-column: 3; }
+.wkc-cols span:nth-child(3) { grid-column: 4; text-align: right; }
+.wkc-cols span:first-child { display: none; }
+.wkc-team { margin-top: 6px; }
+.wkc-logo { width: 34px; height: 34px; object-fit: contain; }
+.wkc-name { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.wkc-name b { font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 1.45rem; line-height: 1; }
+.wkc-name span { overflow: hidden; text-overflow: ellipsis; font-size: 0.85rem; color: rgba(255,255,255,0.8); }
+.wkc-seed { flex: none; padding: 1px 4px; font-style: normal; font-size: 0.66rem; font-weight: 800; line-height: 1.2; color: var(--navy); background: #fff; border-radius: 2px; }
+.wkc-ball { flex: none; width: 9px; height: 6px; background: #C46B2A; border-radius: 50%; box-shadow: 0 0 0 1px #fff; }
+.wkc-meta { margin-top: 2px; font-size: 0.74rem; color: rgba(255,255,255,0.7); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wkc-form { display: flex; gap: 3px; }
+.wkc-form i { flex: 1; height: 8px; background: rgba(255,255,255,0.2); transform: skewX(var(--slant)); }
+.wkc-form i.w { background: #FF6A2B; }
+.wkc-form i.t { background: rgba(255,255,255,0.55); }
+.wkc-num { text-align: right; font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 2rem; line-height: 1; }
+.wkc-num.proj { font-size: 1.5rem; color: rgba(255,255,255,0.6); }
+.wkc-team.lost .wkc-num, .wkc-team.lost .wkc-name b { color: rgba(255,255,255,0.5); }
+.wkc-sit { margin: 8px 0 0; font-size: 0.82rem; font-weight: 700; color: #fff; }
+.wkc-sit.rz { color: #FF6A2B; }
+.wkc-sit:empty { display: none; }
+
+.wkc-body { padding: 12px 14px 12px; }
+.wkc-tape { display: grid; gap: 8px; padding-bottom: 12px; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
+.wkc-tape .tr { grid-template-columns: 3.4rem minmax(0, 1fr) 5.6rem minmax(0, 1fr) 3.4rem; gap: 8px; }
+.wkc-tape .tr .v { font-size: 1.05rem; }
+.wkc-tape .tr .v small { display: block; margin-top: 2px; font: 600 0.62rem/1 var(--font-body); color: var(--text-muted); }
+.wkc-tape .tr .v:last-child small { text-align: right; }
+.wkc-info { display: grid; gap: 6px; margin: 0; }
+.wkc-info > div { display: grid; grid-template-columns: 5.4rem minmax(0, 1fr); gap: 8px; font-size: 0.8rem; line-height: 1.4; }
+.wkc-info > div[hidden] { display: none; }
+.wkc-info dt { font-weight: 700; color: var(--text-muted); }
+.wkc-info dd { margin: 0; }
+.wkc-fan dd .you { color: var(--orange); font-weight: 800; }
+.wkc-fan dd .opp { font-weight: 800; }
+.wkc-fan dd .pp { color: var(--text-muted); }
+.wkc.is-final .wkc-body { padding-top: 10px; }
+
+/* Final games: one compact line each. */
+.wk-final { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 410px), 1fr)); gap: 8px; }
+.wk-res { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.wk-res:hover { border-color: var(--border-strong); color: var(--text); }
+.wk-res .t { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.wk-res .t.h { justify-content: flex-end; }
+.wk-res img { width: 24px; height: 24px; object-fit: contain; }
+.wk-res b { font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 1.25rem; }
+.wk-res .sc { font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 1.5rem; color: var(--text-muted); opacity: 0.55; }
+.wk-res .sc.w { color: var(--text); opacity: 1; }
+.wk-res .mid { font-size: 0.72rem; font-weight: 700; color: var(--text-muted); }
+.wk-res p { grid-column: 1 / -1; margin: -2px 0 0; text-align: center; font-size: 0.74rem; color: var(--text-muted); }
+
+.wk-empty { padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+
+@media (max-width: 480px) {
+  .wkc-cols, .wkc-team { grid-template-columns: 30px minmax(0, 1fr) 46px 44px; gap: 8px; }
+  .wkc-logo { width: 30px; height: 30px; }
+  .wkc-name span { display: none; }
+  .wkc-tape .tr { grid-template-columns: 3rem minmax(0, 1fr) 4.9rem minmax(0, 1fr) 3rem; gap: 6px; }
+  .wkc-info > div { grid-template-columns: 4.6rem minmax(0, 1fr); }
+}
+:root[data-theme="night"] .wkc-bug { background: #0A1220; }
+:root[data-theme="night"] .wkc-bug:hover { background: #111C30; }
+:root[data-theme="night"] .wkc-seed { color: #0B162A; }
+@media (prefers-reduced-motion: no-preference) {
+  .wkc-live { animation: wkc-pulse 2s ease-in-out infinite; }
+  @keyframes wkc-pulse { 50% { opacity: 0.6; } }
+}
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="schedule-body">
+<div class="schedule-body gd wk">
 
 {% set current_sport = 'NFL' %}
 {% set active_tool = 'schedule' %}
 {% include "_sport_pills.html" %}
-<h1>NFL this week</h1>
-{% set _nfl_game_count = week_ctx.days | map(attribute='games') | map('length') | sum %}
+
+{% set _all = week_ctx.days | map(attribute='games') | sum(start=[]) %}
+{% set _today = week_ctx.days | selectattr('is_today') | map(attribute='games') | sum(start=[]) %}
 {% set inj_refreshed = injury_last_refreshed('NFL') %}
-<p class="page-meta">{{ _nfl_game_count }} game{{ 's' if _nfl_game_count != 1 }}{% if recommended is defined %} · {{ recommended|length }} pick{{ 's' if recommended|length != 1 }}{% endif %}{% if inj_refreshed %} · injuries updated {{ inj_refreshed }}{% endif %}</p>
-
-<div class="week-nav-header">
-    {% if week_ctx.prev_week %}
-    <a href="{{ url_for('nfl_schedule', week=week_ctx.prev_week) }}" class="week-nav-btn" aria-label="Week {{ week_ctx.prev_week }}" title="Week {{ week_ctx.prev_week }}">‹</a>
-    {% else %}
-    <span class="week-nav-btn week-nav-disabled" aria-hidden="true">‹</span>
-    {% endif %}
-    <div class="week-nav-title">
-        Week {{ week_ctx.week }}
-        {% if week_ctx.is_current_week %}<span class="week-current-badge">Current</span>{% endif %}
+<section class="gd-hero wk-hero">
+    <div class="gd-kicker">NFL{% if week_ctx.season %} · {{ week_ctx.season }} season{% endif %}</div>
+    <div class="wk-title">
+        <h1>Week {{ week_ctx.week }}</h1>
+        {% if week_ctx.prev_week %}<a href="{{ url_for('nfl_schedule', week=week_ctx.prev_week) }}" aria-label="Week {{ week_ctx.prev_week }}">‹</a>{% else %}<span class="off" aria-hidden="true">‹</span>{% endif %}
+        {% if week_ctx.next_week %}<a href="{{ url_for('nfl_schedule', week=week_ctx.next_week) }}" aria-label="Week {{ week_ctx.next_week }}">›</a>{% else %}<span class="off" aria-hidden="true">›</span>{% endif %}
+        {% if week_ctx.is_current_week %}<span class="now">This week</span>{% else %}<a class="back" href="{{ url_for('nfl_schedule') }}">Back to this week</a>{% endif %}
     </div>
-    {% if week_ctx.next_week %}
-    <a href="{{ url_for('nfl_schedule', week=week_ctx.next_week) }}" class="week-nav-btn" aria-label="Week {{ week_ctx.next_week }}" title="Week {{ week_ctx.next_week }}">›</a>
-    {% else %}
-    <span class="week-nav-btn week-nav-disabled" aria-hidden="true">›</span>
+    <p class="wk-meta">{{ _all | length }} game{{ 's' if _all | length != 1 }}{% if _today %} · {{ _today | length }} today{% endif %}{% if inj_refreshed %} · injuries updated {{ inj_refreshed }}{% endif %}</p>
+    {% if races %}
+    <div class="wk-races" aria-label="Division races still open">
+        {% for r in races %}
+        <div class="wk-race">
+            <h3>{{ r.name }}</h3>
+            {% for t in r.teams %}
+            <div class="wk-race-row"><b>{{ t.abbr }}</b><span class="track"><i style="width:{{ [t.div, 2] | max | round }}%"></i></span><span class="pct">{{ '>99' if t.div > 99 else t.div | round | int }}%</span>{% if t.opp %}<span class="opp">{{ t.record }}, {{ t.opp }} this week</span>{% endif %}</div>
+            {% endfor %}
+        </div>
+        {% endfor %}
+        <a class="wk-race more" href="{{ url_for('stats_page', sport='NFL') }}">All standings ›</a>
+    </div>
     {% endif %}
-</div>
-
+</section>
 
 {% if not week_ctx.days %}
-<div class="card offseason-card">
-    <div class="offseason-icon">🏈</div>
-    <div class="offseason-title">No games found for Week {{ week_ctx.week }}</div>
-    {% if not week_ctx.is_current_week %}
-    <div class="offseason-sub"><a href="{{ url_for('nfl_schedule') }}" class="refresh-link">Jump to the current week</a></div>
-    {% endif %}
+<div class="wk-empty">
+    <p>No games found for Week {{ week_ctx.week }}.{% if not week_ctx.is_current_week %} <a href="{{ url_for('nfl_schedule') }}">Jump to this week</a>{% endif %}</p>
 </div>
-
 {% else %}
 
-{% include "_slate_overview.html" %}
+{% if week_ctx.is_current_week %}{% include "_your_fantasy.html" %}{% endif %}
 
-{% include "_sport_recommendations.html" %}
+{% set _favs = _all | selectattr('is_favorite') | rejectattr('status', 'equalto', 'Final') | list %}
+{% if _favs %}
+<div class="gd-sec"><h2>Your teams</h2><span>{{ _favs | length }} game{{ 's' if _favs | length != 1 }}</span></div>
+<div class="wk-grid">
+{% for game in _favs %}{% include "_nfl_matchup_card.html" %}{% endfor %}
+</div>
+{% endif %}
 
-{% set _fav_total = namespace(n=0) %}
-{% for day in week_ctx.days %}{% set _fav_total.n = _fav_total.n + (day.games | selectattr('is_favorite') | list | length) %}{% endfor %}
-{% if _fav_total.n %}
-<div class="games-section-hdr games-section-hdr-fav games-section-hdr-lead">★ Favorite Teams</div>
 {% for day in week_ctx.days %}
-{% set _f  = day.games | selectattr('is_favorite') | list %}
-{% set _fl = _f | selectattr('status', 'equalto', 'Live')  | list %}
-{% set _ff = _f | selectattr('status', 'equalto', 'Final') | list %}
-{% set _fu = _f | rejectattr('status', 'equalto', 'Live') | rejectattr('status', 'equalto', 'Final') | list %}
-{% if _f %}
-<div class="completed-date-label">{{ day.date_display }}</div>
-<div class="games-grid" style="margin-bottom:8px;">
-{% for game in _fl + _fu + _ff %}
-{% include "_nfl_game_card.html" %}
-{% endfor %}
+{% set _open = day.games | rejectattr('status', 'equalto', 'Final') | rejectattr('is_favorite') | list %}
+{% set _open = (_open | selectattr('status', 'equalto', 'Live') | list) + (_open | rejectattr('status', 'equalto', 'Live') | list) %}
+{% if _open %}
+<div class="gd-sec"><h2>{{ day.date_display }}</h2><span>{% if day.is_today %}<span class="today">Today</span> · {% endif %}{{ _open | length }} game{{ 's' if _open | length != 1 }}</span></div>
+<div class="wk-grid">
+{% for game in _open %}{% include "_nfl_matchup_card.html" %}{% endfor %}
 </div>
 {% endif %}
 {% endfor %}
-{% endif %}
 
-{% set _week_final_total = namespace(n=0) %}
-{% for day in week_ctx.days %}
-{% set _final = day.games | selectattr('status', 'equalto', 'Final') | rejectattr('is_favorite') | list %}
-{% set _week_final_total.n = _week_final_total.n + _final | length %}
-{% set _live     = day.games | selectattr('status', 'equalto', 'Live')  | rejectattr('is_favorite') | list %}
-{% set _upcoming = day.games | rejectattr('status', 'equalto', 'Live') | rejectattr('status', 'equalto', 'Final') | rejectattr('is_favorite') | list %}
-{% if _live + _upcoming %}
-<div class="day-header{{ ' day-header-today' if day.is_today }}">
-    <h2>{{ day.date_display }}{% if day.is_today %} <span class="today-badge">Today</span>{% endif %}</h2>
-    <span class="game-count">{{ (_live + _upcoming)|length }} game{{ 's' if (_live + _upcoming)|length != 1 }}</span>
-    <span class="refresh-info"><a href="{{ url_for('nfl_schedule', week=week_ctx.week) }}" class="refresh-link">↻ Refresh</a></span>
-</div>
-<div class="games-grid" data-live-grid="{{ loop.index }}">
-{% for game in _live %}
-{% include "_nfl_game_card.html" %}
-{% endfor %}
-</div><!-- /.games-grid -->
-<div class="games-section-hdr games-section-hdr-upcoming" data-upcoming-hdr="{{ loop.index }}"{% if not (_live and _upcoming) %} hidden{% endif %}>Upcoming (<span data-upcoming-count>{{ _upcoming|length }}</span>)</div>
-<div class="games-grid" data-upcoming-grid="{{ loop.index }}">
-{% for game in _upcoming %}
-{% include "_nfl_game_card.html" %}
-{% endfor %}
-</div><!-- /.games-grid -->
-{% endif %}
-{% endfor %}
-
-<!-- ── Completed games — pulled out of day-by-day order and grouped here at
-     the bottom of the week, condensed. Same .game-card markup underneath
-     (via .condensed-game wrapper + CSS), so the tap-to-open details sheet
-     still works unchanged. ── -->
-{% if _week_final_total.n > 0 %}
-<div class="games-section-hdr games-section-hdr-completed">Completed this week · {{ _week_final_total.n }} game{{ 's' if _week_final_total.n != 1 }}</div>
-{% for day in week_ctx.days %}
-{% set _final = day.games | selectattr('status', 'equalto', 'Final') | rejectattr('is_favorite') | list %}
-{% if _final %}
-<div class="completed-date-label">{{ day.date_display }}</div>
-<div class="games-grid-condensed">
-{% for game in _final %}
-<div class="condensed-game">
-{% include "_nfl_game_card.html" %}
-</div>
+{% set _done = _all | selectattr('status', 'equalto', 'Final') | list %}
+{% if _done %}
+<div class="gd-sec"><h2>Final</h2><span>{{ _done | length }} game{{ 's' if _done | length != 1 }}</span></div>
+<div class="wk-final">
+{% for game in _done | reverse %}
+{% set _a, _h = game.mc.teams[0], game.mc.teams[1] %}
+{% set _aw = _a.score is not none and _h.score is not none and _a.score > _h.score %}
+{% set _hw = _a.score is not none and _h.score is not none and _h.score > _a.score %}
+<a class="wk-res" href="/nfl/game/{{ game.game_id }}">
+    <span class="t"><img src="{{ _a.logo }}" alt="" loading="lazy"><b>{{ _a.abbr }}</b><span class="sc{{ ' w' if _aw }}">{{ _a.score }}</span></span>
+    <span class="mid">Final</span>
+    <span class="t h"><span class="sc{{ ' w' if _hw }}">{{ _h.score }}</span><b>{{ _h.abbr }}</b><img src="{{ _h.logo }}" alt="" loading="lazy"></span>
+    {% if game.mc.result %}<p>{{ game.mc.result }}</p>{% endif %}
+</a>
 {% endfor %}
 </div>
 {% endif %}
-{% endfor %}
-{% endif %}
 
 {% endif %}
-
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-document.querySelectorAll('.game-time[data-utc]').forEach(function(el) {
-    var utc = el.getAttribute('data-utc');
-    if (!utc) return;
-    try {
-        var d = new Date(utc);
-        if (isNaN(d)) return;
-        el.textContent = d.toLocaleTimeString([], {hour:'numeric', minute:'2-digit', timeZoneName:'short'});
-    } catch(e) {}
-});
+(function () {
+    document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
+        var d = new Date(el.getAttribute('data-utc'));
+        if (!isNaN(d)) el.textContent = d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', timeZoneName: 'short'});
+    });
+
+    function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
+
+    /* Your fantasy players, filled in after the page loads (ESPN can be slow). */
+    {% if fantasy and week_ctx.season %}
+    fetch('{{ url_for("api_fantasy_week") }}?season={{ week_ctx.season }}&week={{ week_ctx.week }}')
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+            if (!d) return;
+            document.querySelectorAll('.wkc[data-game-id]').forEach(function (card) {
+                var g = d.games[card.getAttribute('data-game-id')];
+                var row = card.querySelector('[data-wkc-fantasy]');
+                if (!g || !row || !(g.you.length || g.opp.length)) return;
+                function last(name) {
+                    var w = name.split(' ').filter(function (x) { return !/^(Jr\.?|Sr\.?|II|III|IV|V)$/.test(x); });
+                    return w[w.length - 1] || name;
+                }
+                function names(ps) {
+                    return ps.map(function (p) {
+                        var pts = p.actual != null ? (+p.actual).toFixed(1) : p.out ? 'out' : p.proj != null ? (+p.proj).toFixed(1) : '';
+                        return esc(last(p.name)) + ' <span class="pp">' + esc(p.pos) + ' ' + pts + '</span>';
+                    }).join(', ');
+                }
+                var html = '';
+                if (g.you.length) html += '<span class="you">Yours</span> ' + names(g.you);
+                if (g.opp.length) html += (html ? '<br>' : '') + '<span class="opp">Against you</span> ' + names(g.opp);
+                row.querySelector('dd').innerHTML = html;
+                row.hidden = false;
+            });
+        })
+        .catch(function () {});
+    {% endif %}
+
+    /* Live games: scores, clock and down every 30 seconds; a game that
+       starts or ends reloads the page so its card can change shape. */
+    var cards = document.querySelectorAll('.wkc[data-game-key]');
+    var soon = Array.prototype.some.call(cards, function (c) {
+        if (c.getAttribute('data-status') === 'Live') return true;
+        var t = c.querySelector('.game-time[data-utc]');
+        if (!t || c.getAttribute('data-status') === 'Final') return false;
+        var ms = new Date(t.getAttribute('data-utc')) - Date.now();
+        return ms < 30 * 60 * 1000 && ms > -6 * 3600 * 1000;
+    });
+    if (!soon) return;
+    function poll() {
+        if (document.hidden) return;
+        fetch('{{ url_for("api_nfl_live_scores") }}').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+            if (!d) return;
+            var reload = false;
+            cards.forEach(function (c) {
+                var info = d[c.getAttribute('data-game-key')];
+                if (!info) return;
+                if (info.status !== c.getAttribute('data-status') && (info.status === 'Live' || info.status === 'Final')) reload = true;
+                if (info.status !== 'Live') return;
+                var ls = info.live_state || {};
+                var a = c.querySelector('[data-wkc-score="away"]'), h = c.querySelector('[data-wkc-score="home"]');
+                if (a && info.away_score != null) a.textContent = info.away_score;
+                if (h && info.home_score != null) h.textContent = info.home_score;
+                var st = c.querySelector('[data-wkc-status]');
+                if (st) st.innerHTML = '<b class="wkc-live">Live</b>' + (ls.period ? ' Q' + esc(ls.period) + (ls.display_clock ? ' ' + esc(ls.display_clock) : '') : ls.clock_text ? ' ' + esc(ls.clock_text) : '');
+                var sit = c.querySelector('[data-wkc-sit]');
+                if (sit) {
+                    sit.textContent = (ls.down_distance || '') + (ls.down_distance && ls.field_pos ? ' at ' + ls.field_pos : '');
+                    sit.classList.toggle('rz', !!ls.is_redzone);
+                }
+            });
+            if (reload) location.reload();
+        }).catch(function () {});
+    }
+    setInterval(poll, 30000);
+})();
 </script>
-{% set live_scores_endpoint = url_for('api_nfl_live_scores') %}
-{% include "_schedule_live_poll.html" %}
 {% endblock %}

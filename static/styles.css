@@ -4077,20 +4077,7 @@ button, input, select, textarea { font-family: inherit; }
 }
 
 /* ── Today: your teams (Bears + ESPN fantasy) ── */
-.bd-mine { display: grid; grid-template-columns: minmax(240px, 1.1fr) minmax(0, 2fr); gap: 12px; margin: 4px 0 18px; }
-.bd-bears { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; background: var(--navy); color: #fff; text-decoration: none; border-radius: var(--radius); position: relative; overflow: hidden; min-height: 132px; }
-.bd-bears::after { content: ''; position: absolute; right: -30px; top: 0; bottom: 0; width: 110px; background: repeating-linear-gradient(-62deg, transparent 0 12px, rgba(200,56,3,0.35) 12px 20px); pointer-events: none; }
-.bd-bears[hidden] { display: none; }
 .bd-skel { color: rgba(255,255,255,0.6); }
-.bd-bears-top { display: flex; align-items: center; gap: 10px; }
-.bd-bears-name { font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 1.9rem; line-height: 1; }
-.bd-bears-rec { font-size: 0.8rem; color: rgba(255,255,255,0.75); }
-.bd-bears-game { font-size: 0.95rem; }
-.bd-bears-game b { color: #FF6A2B; }
-.bd-bears-when, .bd-bears-last { font-size: 0.82rem; color: rgba(255,255,255,0.8); position: relative; z-index: 1; }
-.bd-bears-when b { color: #fff; }
-.bd-bears-score { display: flex; align-items: baseline; gap: 10px; font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 2.2rem; line-height: 1; }
-.bd-bears-score small { font: 600 0.75rem var(--font-body); color: rgba(255,255,255,0.7); }
 .bd-ffl { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .bd-ffl-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; min-height: 132px; }
 .bd-ffl-card:hover { border-color: var(--border-strong); }
@@ -4104,9 +4091,8 @@ button, input, select, textarea { font-family: inherit; }
 .bd-ffl-todo.ok { color: var(--win); }
 .bd-ffl-setup { justify-content: center; font-weight: 700; color: var(--orange); }
 @media (max-width: 700px) {
-  .bd-mine { grid-template-columns: 1fr; }
   .bd-ffl { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-  .bd-bears, .bd-ffl-card { min-height: 0; }
+  .bd-ffl-card { min-height: 0; }
 }
 .gd-ingame ul { list-style: none; margin: 8px 0 0; padding: 0; }
 .gd-ingame li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
@@ -4476,7 +4462,7 @@ button, input, select, textarea { font-family: inherit; }
 :root[data-theme="night"] img:not([src*=".svg"]) { filter: brightness(0.92); }
 :root[data-theme="night"] .gd-btn-espn { background: var(--surface-2); border: 1px solid var(--border-strong); }
 :root[data-theme="night"] .gd-teams, :root[data-theme="night"] .gd-hero, :root[data-theme="night"] .topbar,
-:root[data-theme="night"] .bottom-tab-bar, :root[data-theme="night"] .bd-bears { border-bottom-color: var(--line-2); }
+:root[data-theme="night"] .bottom-tab-bar { border-bottom-color: var(--line-2); }
 
 /* Red tags and flags: night's lighter red needs dark lettering. */
 :root[data-theme="night"] .gd-tag.red, :root[data-theme="night"] .gd-flag.red { color: #1A0B09; }

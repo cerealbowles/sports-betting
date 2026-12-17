@@ -1,0 +1,34 @@
+{# Your ESPN fantasy teams: win chance or live score and what needs doing,
+   each linking to Start/Sit. Filled in after the page loads
+   (/api/fantasy/summary); paints first from the last copy this tab saw. #}
+<div class="gd-sec"><h2>Your leagues</h2><a href="{{ url_for('nfl_start_sit') }}">Start / Sit ›</a></div>
+<div class="bd-ffl" id="bd-ffl" aria-live="polite"></div>
+<script>
+(function () {
+    function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
+    function render(f) {
+        var box = document.getElementById('bd-ffl');
+        if (!box) return;
+        if (!f.configured) { box.innerHTML = '<a class="bd-ffl-card bd-ffl-setup" href="{{ url_for('nfl_start_sit') }}">Connect your ESPN leagues for start/sit calls →</a>'; return; }
+        box.innerHTML = f.teams.map(function (t) {
+            if (t.error) return '<a class="bd-ffl-card" href="' + esc(f.href) + '"><div class="bd-ffl-team">Fantasy</div><div class="bd-ffl-sub">' + esc(t.error) + '</div></a>';
+            var top = t.started ? '<span class="bd-ffl-big">' + esc(t.my_score) + '–' + esc(t.opp_score) + '</span>' + (t.live ? ' <span class="gd-livedot">Live</span>' : '')
+                                : t.win != null ? '<span class="bd-ffl-big">' + esc(t.win) + '%</span> <span class="bd-ffl-sub">to beat ' + esc(t.opp) + '</span>'
+                                : '<span class="bd-ffl-big">' + esc(t.my_proj) + '</span> <span class="bd-ffl-sub">projected</span>';
+            var todo = t.outs ? '<span class="bd-ffl-todo red">' + t.outs + ' starter' + (t.outs > 1 ? 's' : '') + ' out</span>'
+                     : t.moves ? '<span class="bd-ffl-todo">' + t.moves + ' lineup move' + (t.moves > 1 ? 's' : '') + '</span>'
+                     : '<span class="bd-ffl-todo ok">Lineup set</span>';
+            if (t.pickups) todo += ' <span class="bd-ffl-sub">· ' + t.pickups + ' pickup' + (t.pickups > 1 ? 's' : '') + '</span>';
+            return '<a class="bd-ffl-card" href="' + esc(f.href) + '" onclick="try{sessionStorage.setItem(\'gd-team\',\'tab-' + esc(t.key) + '\')}catch(e){}">'
+                 + '<div class="bd-ffl-team">' + esc(t.team) + '</div><div>' + top + '</div>'
+                 + (t.win != null ? '<span class="bd-ffl-bar"><i style="width:' + esc(t.win) + '%"></i></span>' : '')
+                 + '<div>' + todo + '</div></a>';
+        }).join('');
+    }
+    try { var saved = sessionStorage.getItem('bd-ffl'); if (saved) render(JSON.parse(saved)); } catch (e) {}
+    fetch('{{ url_for('api_fantasy_summary') }}').then(function (r) { return r.json(); }).then(function (d) {
+        render(d);
+        try { sessionStorage.setItem('bd-ffl', JSON.stringify(d)); } catch (e) {}
+    }).catch(function () {});
+}());
+</script>

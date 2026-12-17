@@ -208,7 +208,23 @@ def _espn_rows(sport):
                 'gb': disp('gamesBehind'),
                 'div_record': disp('divisionRecord') or disp('vs. Div.'),
             })
+    if sport == 'NFL':
+        _order_divisions(rows)
     return {'season': season, 'rows': _finish(rows)}
+
+
+def _order_divisions(rows):
+    """Re-rank each division by record. ESPN lists eliminated teams first in
+    some divisions (a 1-12 team above an 11-2 one); its order still breaks
+    ties, since it applies the NFL tiebreakers."""
+    groups = {}
+    for r in rows:
+        groups.setdefault(r['group'], []).append(r)
+    for rs in groups.values():
+        pct = lambda r: (r['w'] + (r['otl'] or 0) / 2) / max(r['w'] + r['l'] + (r['otl'] or 0), 1)
+        rs.sort(key=lambda r: (-pct(r), r['group_order']))
+        for i, r in enumerate(rs):
+            r['group_order'] = i
 
 
 _FPI = 'https://site.web.api.espn.com/apis/fitt/v3/sports/football/nfl/powerindex'

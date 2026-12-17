@@ -61,6 +61,7 @@ import espn_fantasy
 import market_anchor
 import nfl_weather
 import nfl_props
+import nfl_week_board
 import market_edge_calibration
 import spread_proxy
 import spread_model
@@ -4879,9 +4880,40 @@ def _assemble_hub(results, today, ts):
 
 
 @app.route('/')
-@app.route('/bets', endpoint='bets_page')
 def index():
-  """Today — a cross-sport hub. Pulls each sport's own recommendation list
+  """Scores: the schedule page of the sport you used last (the last_sport
+  cookie; NFL, or the first sport in season), with the sport row on top for
+  switching. This was the cross-sport Today hub until 2026-12-17; that data
+  still backs Bets, the bell, search and Stats' "tonight" rows, so a visit
+  here keeps it fresh in the background without waiting on it."""
+  _refresh_hub_in_background()
+  sport = (request.cookies.get('last_sport') or '').upper()
+  if sport not in _SCORES_ENDPOINTS or not in_season(sport):
+    sport = 'NFL' if in_season('NFL') else next((sp for sp in _SCORES_ENDPOINTS if in_season(sp)), 'NFL')
+  return redirect(url_for(_SCORES_ENDPOINTS[sport]))
+
+
+_SCORES_ENDPOINTS = {'NFL': 'nfl_schedule', 'NBA': 'nba_schedule', 'NHL': 'nhl_schedule', 'CFB': 'cfb_schedule',
+                     'CBB': 'cbb_schedule', 'MLB': 'mlb_schedule', 'WNBA': 'wnba_schedule'}
+
+
+def _refresh_hub_in_background():
+  """Start a hub rebuild in a background thread when there's nothing
+  cached or the copy is stale; never blocks the request."""
+  global _hub_refreshing
+  if _hub_cache['data'] is not None and time.time() - _hub_cache['ts'] < _HUB_CACHE_TTL:
+    return
+  with _hub_refresh_lock:
+    if _hub_refreshing:
+      return
+    _hub_refreshing = True
+  threading.Thread(target=loader_state.job('Today hub refresh')(_rebuild_hub_cache), kwargs={'live': True},
+                   daemon=True, name='hub-refresh').start()
+
+
+@app.route('/bets', endpoint='bets_page')
+def bets_page():
+  """Bets — a cross-sport hub. Pulls each sport's own recommendation list
   (MLB's omen-score _mlb_candidates/_mlb_best_bets, everyone else's shared
   _edge_recommendations) scoped to just today's games, merges them into one
   edge-ranked list, and shows a per-sport summary card linking to that
@@ -4926,15 +4958,10 @@ def index():
   for g in games:
     sport_counts[g['sport']] = sport_counts.get(g['sport'], 0) + 1
 
-  return render_template(_HUB_TEMPLATE.get(request.endpoint, 'today.html'), today_display=today_display,
+  return render_template('bets.html', today_display=today_display,
                          sport_summaries=sport_summaries, top_picks=unified_picks,
                          all_games_today=games, live_games_today=live_games_today,
                          featured=featured, sport_counts=sport_counts)
-
-
-# Today shows your teams and scores; Bets shows the same day's picks, lines
-# and model edges. Same cached hub data, two templates.
-_HUB_TEMPLATE = {'index': 'today.html', 'bets_page': 'bets.html'}
 
 
 def _ensure_hub_cache():
@@ -8140,24 +8167,29 @@ def nfl_schedule():
   _attach_graded_results(week_ctx['days'], 'NFL')
   _mark_favorites(week_ctx['days'], 'NFL')
 
-  import odds_api as _oa
-  odds_last_fetch = _oa.get_last_fetch_time()
-  odds_next_fetch = _oa.get_next_fetch_time()
-
-  # Map + "at a glance" facts for just today's slate within the week (a
-  # bye day with nothing today just shows nothing, same as the other
-  # sports' daily pages) — never let it take the page down.
+  # Each card carries the Almanac's context (nfl_week_board): standings,
+  # form, playoff odds, scoring and DraftKings' line. The model's picks live
+  # on the game page; predictions above are still saved for the ledger.
+  import standings_api
+  games = [g for d in week_ctx['days'] for g in d['games']]
   try:
-    _today_day = next((d for d in week_ctx['days'] if d.get('is_today')), None)
-    slate = slate_overview.build(_today_day['games'], 'nfl') if _today_day else None
+    rows = (standings_api.get_standings('NFL') or {}).get('rows') or []
+    fpi = standings_api.nfl_projections()
   except Exception:
-    app.logger.exception('slate overview failed')
-    slate = None
+    app.logger.exception('week board: standings unavailable')
+    rows, fpi = [], {}
+  ctx = nfl_week_board.team_context(rows, fpi)
+  try:
+    lines = _nfl_game_lines(games, {g['game_id']: g.get('odds') or {} for g in games})
+  except Exception:
+    app.logger.exception('week board: lines unavailable')
+    lines = {}
+  for g in games:
+    g['mc'] = nfl_week_board.card(g, ctx, lines, nfl_weather.is_dome((g.get('home') or {}).get('abbr')))
+  races = nfl_week_board.races(rows, fpi, games) if week_ctx.get('is_current_week') else []
 
-  resp = make_response(render_template('nfl_schedule.html', week_ctx=week_ctx, subnav_sport='NFL',
-                         recommended=_edge_recommendations(week_ctx['days'], 'NFL'),
-                         odds_last_fetch=odds_last_fetch,
-                         odds_next_fetch=odds_next_fetch, slate=slate))
+  resp = make_response(render_template('nfl_schedule.html', week_ctx=week_ctx, subnav_sport='NFL', races=races,
+                                       fantasy=bool(espn_fantasy.config()['leagues'])))
   return _set_last_sport_cookie(resp, 'NFL')
 
 @app.route('/nfl/game/<game_id>')
@@ -9060,73 +9092,6 @@ def nfl_start_sit():
                          any_live=any((lg.get('opponent') or {}).get('live') for lg in leagues))
 
 
-_BEARS_CACHE = {'ts': 0, 'data': None}
-
-
-@app.route('/api/bears')
-def api_bears():
-  """The Bears card on Today: record, last result, and the next (or live)
-  game with our model's win chance when we've stored one. ESPN's team
-  schedule, cached 60s while a game is live and 10 minutes otherwise."""
-  now = time.time()
-  cached = _BEARS_CACHE['data']
-  ttl = 60 if cached and (cached.get('game') or {}).get('state') == 'in' else 600
-  if cached and now - _BEARS_CACHE['ts'] < ttl:
-    return jsonify(cached)
-  import shared_cache
-  shared = shared_cache.get('bears_card', 600)
-  if shared and (shared.get('game') or {}).get('state') == 'in':
-    shared = shared_cache.get('bears_card', 60)   # live game: keep it to a minute
-  if shared:
-    _BEARS_CACHE.update(ts=now, data=shared)
-    return jsonify(shared)
-  import requests as _req
-  try:
-    d = _req.get('https://site.api.espn.com/apis/site/v2/sports/football/nfl/teams/chi/schedule', timeout=10).json()
-  except Exception:
-    return jsonify(cached or {})
-  team = d.get('team') or {}
-
-  def score(x):
-    v = x.get('score')
-    return (v or {}).get('displayValue') if isinstance(v, dict) else v
-
-  last, game = None, None
-  for e in d.get('events', []):
-    c = (e.get('competitions') or [{}])[0]
-    st = (c.get('status') or {}).get('type') or {}
-    us = next((x for x in c.get('competitors', []) if (x.get('team') or {}).get('abbreviation') == 'CHI'), None)
-    them = next((x for x in c.get('competitors', []) if x is not us), None)
-    if not us or not them:
-      continue
-    row = {'id': e.get('id'), 'date': e.get('date'), 'state': st.get('state'), 'detail': st.get('shortDetail'),
-           'home': us.get('homeAway') == 'home', 'opp': (them.get('team') or {}).get('abbreviation'),
-           'opp_name': (them.get('team') or {}).get('displayName'),
-           'opp_logo': f"https://a.espncdn.com/i/teamlogos/nfl/500/{((them.get('team') or {}).get('abbreviation') or '').lower()}.png",
-           'us': score(us), 'them': score(them), 'won': us.get('winner'),
-           'href': url_for('nfl_game_detail_page', game_id=e.get('id'))}
-    if st.get('state') == 'post':
-      last = row
-    elif game is None:
-      game = row
-  if game and game['date']:
-    try:
-      kick = datetime.fromisoformat(game['date'].replace('Z', '+00:00')).astimezone(_ET)
-      game['kickoff'] = kick.strftime('%a %b %-d · %-I:%M %p')
-      pred = (GamePrediction.query.filter_by(sport='NFL', game_date=kick.strftime('%Y-%m-%d'))
-              .filter((GamePrediction.home_team == 'Chicago Bears') | (GamePrediction.away_team == 'Chicago Bears'))
-              .first())
-      if pred and pred.home_prob is not None:
-        game['win_prob'] = round(100 * (pred.home_prob if pred.home_team == 'Chicago Bears' else 1 - pred.home_prob))
-    except ValueError:
-      pass
-  data = {'record': team.get('recordSummary'), 'standing': team.get('standingSummary'),
-          'logo': 'https://a.espncdn.com/i/teamlogos/nfl/500/chi.png', 'last': last, 'game': game}
-  _BEARS_CACHE.update(ts=now, data=data)
-  shared_cache.put('bears_card', data)
-  return jsonify(data)
-
-
 @app.route('/api/fantasy/summary')
 def api_fantasy_summary():
   """One line per ESPN team for Today's fantasy strip. Shares Start/Sit's
@@ -9231,6 +9196,38 @@ def api_fantasy_game(game_id):
     for k in ('you', 'opp_players'):
       st[k] = [by_id[i] for i in st[k] if i in by_id]
   return jsonify({'state': state, 'players': out, 'stakes': stakes, 'href': url_for('nfl_start_sit')})
+
+
+@app.route('/api/fantasy/week')
+def api_fantasy_week():
+  """Your starters and your matchup opponents' starters in each NFL game of
+  a week, for the week page's cards: {'games': {game id: {'you': [...],
+  'opp': [...]}}}. A player started in two leagues shows once."""
+  import espn_fantasy
+  season, week = request.args.get('season', type=int), request.args.get('week', type=int)
+  if not season or not week or not espn_fantasy.config()['leagues']:
+    return jsonify({'games': {}})
+  try:
+    _, leagues = espn_fantasy.load_all(season, week, pickups=False)
+  except espn_fantasy.LeagueError:
+    return jsonify({'games': {}})
+  games = {}
+  for lg in leagues:
+    if lg.get('error'):
+      continue
+    opp = lg.get('opponent') or {}
+    for who, roster, starters in (('you', lg['players'], {p['id'] for p in lg['starters_now']}),
+                                  ('opp', opp.get('players') or [], set(opp.get('starter_ids') or []))):
+      for p in roster:
+        if p['id'] not in starters or not p.get('game_id'):
+          continue
+        side = games.setdefault(str(p['game_id']), {'you': {}, 'opp': {}})[who]
+        side.setdefault(p['id'], {'name': p['name'], 'pos': p['position'], 'team': p.get('team'),
+                                  'proj': p.get('proj'), 'out': p.get('out'),
+                                  'actual': p.get('actual') if p.get('locked') else None})
+  out = {gid: {who: sorted(v.values(), key=lambda x: -(x['proj'] or 0)) for who, v in g.items()}
+         for gid, g in games.items()}
+  return jsonify({'games': out})
 
 
 @app.route('/nfl/simulations')
@@ -10869,9 +10866,9 @@ def api_repair_pick_roi():
 
 @app.route('/api/nfl/live-scores')
 def api_nfl_live_scores():
-    """Powers the auto-updating score/quarter/clock on the /nfl schedule
-    page's game cards (see _schedule_live_poll.html). Keyed by game_key,
-    same key the cards render with (id="gc-<game_key>")."""
+    """Powers the auto-updating score/quarter/clock/down on the /nfl week
+    page's game cards (the poll at the end of nfl_schedule.html). Keyed by
+    game_key, same key the cards render with (id="gc-<game_key>")."""
     from flask import jsonify
     return jsonify(nfl_api.get_live_game_states())
 
