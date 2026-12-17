@@ -183,5 +183,16 @@ class TestScoresRedirect(unittest.TestCase):
         self.assertEqual(self.go('MLB'), (302, '/nfl'))
         self.assertEqual(self.go('XYZ'), (302, '/nfl'))
 
+
+class TestSimulationsRetired(unittest.TestCase):
+    def test_old_links_redirect(self):
+        import app
+        c = app.app.test_client()
+        self.assertEqual(c.get('/nfl/simulations').headers['Location'], '/nfl/lineup')
+        self.assertEqual(c.get('/nfl/simulations/401873124').headers['Location'], '/nfl/game/401873124')
+        import espn_fantasy as ef
+        for hook in (ef.set_matchup_adjuster, ef.set_kicking_context, ef.set_market_lines, ef.set_prop_lines):
+            hook(None)
+
 if __name__ == '__main__':
     unittest.main()

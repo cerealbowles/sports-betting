@@ -411,7 +411,7 @@ def get_game_boxscore_db(game_id):
 # down/distance/field-position concept), and its `participant_ids` is an
 # unordered list (see NbaPlay's own docstring, app.py) that doesn't label
 # shooter vs. assister vs. rebounder, so a play-by-play role-attribution
-# pass the way nfl_game_simulator.attribute_plays_to_players() does isn't
+# pass (as the retired NFL simulator did) isn't
 # reliably reconstructable here without guessing an unverified ESPN
 # play-type text taxonomy.
 #
@@ -611,10 +611,9 @@ def persist_sim_results_db(game_date, game_id, team_id, opponent_id, results):
     sim_mean, sim, sim_stats}), on the (game_date, player_id) unique
     constraint — overwrites the previous run for the same slate date
     rather than accumulating history, same "today's best estimate"
-    convention as NFL's NflSimResult (see that model's docstring, app.py).
-    Not scoped to team_id in the existing-row lookup for the same reason
-    NFL's version isn't — see that function's own docstring for the
-    recently-traded-player edge case this avoids."""
+    convention the retired NFL simulator's results table used.
+    Not scoped to team_id in the existing-row lookup, so a recently traded
+    player's row is replaced rather than duplicated."""
     import json as _json
     from app import app as flask_app, db, NbaSimResult
 

@@ -545,7 +545,7 @@ def parse_play_splits(summary):
 
             elif ptype in _SPECIAL_TEAMS_AND_TURNOVER_TYPES:
                 # Stored for down/distance/field-position/turnover/scoring
-                # signal only (e.g. nfl_game_simulator.py's drive engine) —
+                # signal only —
                 # no participant resolution (punter/kicker/returner) is
                 # attempted here, so these never touch player_splits. See
                 # NflPlay's class docstring (app.py) for why these types

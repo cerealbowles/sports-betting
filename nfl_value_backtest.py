@@ -11,14 +11,13 @@ data from before the slate's first kickoff), prices it with our synthetic
 salaries, matches every player to FanDuel's real price, then reports:
 
   1. Who ranks players better: rank correlation of actual points with
-     FanDuel's salary vs our projection vs our sim median, per position.
+     FanDuel's salary vs our projection, per position.
      If FanDuel's salary wins, a "value" gap is mostly us being wrong.
   2. Value picks vs the rest: actual FanDuel points per real $1k for players
-     the Lab tags Value (FD price >= $500 under ours, sim pts/$1k >= pool
-     median), and by price-gap tercile.
-  3. Lineups at FanDuel's real prices: built from our projection, our sim
-     median, and FanDuel's own FPPG as a naive baseline, scored by actual
-     points.
+     the Lab tags Value (FD price >= $500 under ours, projected pts/$1k >=
+     pool median), and by price-gap tercile.
+  3. Lineups at FanDuel's real prices: built from our projection and
+     FanDuel's own FPPG as a naive baseline, scored by actual points.
 
 Caveat shared with /nfl/recap: the pool is gated by each team's CURRENT
 roster (no historical rosters available), so players traded or cut since
@@ -73,7 +72,6 @@ def _grade_slate(season, week, slate_id, fd_rows):
     else:
         nf.assign_salaries(pool)
     nfl_recap._attach_actual_points(pool, games)
-    nf.attach_sim_data(pool, ctx['season'], week)
 
     matched = fds.match_pool(pool, fd_rows)
     rows = []
@@ -91,7 +89,7 @@ def _grade_slate(season, week, slate_id, fd_rows):
 
     # 1. Rank correlation with actual points, per position.
     lines.append('\n1. Rank correlation with actual points (higher = better at ordering players)')
-    lines.append(f"   {'pos':<5}{'n':>4}{'FD salary':>11}{'our proj':>10}{'sim med':>9}{'FD FPPG':>9}")
+    lines.append(f"   {'pos':<5}{'n':>4}{'FD salary':>11}{'our proj':>10}{'FD FPPG':>9}")
     groups = defaultdict(list)
     for p in rows:
         groups[p['position']].append(p)
@@ -101,9 +99,9 @@ def _grade_slate(season, week, slate_id, fd_rows):
         if not g or len(g) < 5:
             continue
         act = [p['actual'] for p in g]
-        c = [fds.spearman([p[k] for p in g], act) for k in ('salary', 'projection', 'sim_median', 'fd_fppg')]
+        c = [fds.spearman([p[k] for p in g], act) for k in ('salary', 'projection', 'fd_fppg')]
         lines.append(f"   {pos:<5}{len(g):>4}" + ''.join(f"{(v if v is not None else float('nan')):>{w}.3f}"
-                                                   for v, w in zip(c, (11, 10, 9, 9))))
+                                                   for v, w in zip(c, (11, 10, 9))))
 
     # 2. Value picks vs the rest, in actual points per real $1k.
     def ppk(ps):
@@ -112,7 +110,7 @@ def _grade_slate(season, week, slate_id, fd_rows):
 
     skill = [p for p in rows if p['position'] != 'DST']
     for p in skill:
-        p['vpk'] = p['sim_median'] / (p['salary'] / 1000)
+        p['vpk'] = p['projection'] / (p['salary'] / 1000)
     vals = sorted(p['vpk'] for p in skill)
     med = vals[len(vals) // 2] if vals else 0
     tagged = [p for p in skill if p['price_gap'] >= 500 and p['vpk'] >= med]
@@ -130,8 +128,8 @@ def _grade_slate(season, week, slate_id, fd_rows):
 
     # 3. Lineups at FanDuel's real prices.
     lines.append("\n3. Best lineup at FanDuel's real prices, scored by actual points")
-    for label, obj in (('our projection', 'projection'), ('our sim median', 'sim_median'),
-                       ('FanDuel FPPG (baseline)', 'fd_fppg'), ('hindsight best', 'actual')):
+    for label, obj in (('our projection', 'projection'), ('FanDuel FPPG (baseline)', 'fd_fppg'),
+                       ('hindsight best', 'actual')):
         res = (nf.optimize_single_game(rows, objective=obj) if single
                else nf.optimize_lineup(rows, objective=obj))
         if res:

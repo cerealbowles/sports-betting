@@ -9,7 +9,7 @@
 // offline error is shown; a branded offline.html is a reasonable v2 addition,
 // deliberately deferred here to keep this pass scoped to installability.
 
-const CACHE_NAME = 'spooky-shell-v11';  // v11: Scores opens the sport schedule; NFL week page
+const CACHE_NAME = 'spooky-shell-v12';  // v12: game simulator retired (Lab range bars)
 const PAGE_CACHE = 'dm-pages-v2';
 const PAGE_CACHE_MAX = 30;
 const SHELL_ASSETS = [

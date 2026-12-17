@@ -1181,8 +1181,7 @@ def build_week_games_light(week=None, season=None):
 
     `season` (optional): overrides get_current_week()'s own season pick —
     every other caller wants "whatever season is live right now," but a
-    historical backtest (e.g. nfl_game_simulator.simulate_week() walking a
-    past season for validation) needs a specific past season's scoreboard,
+    historical backtest walking a past season needs a specific past season's scoreboard,
     not the current one. ESPN's scoreboard endpoint serves old seasons the
     same way it serves the current one, so this is just a parameter
     passthrough — no new fetch path. `is_current_week` in the return value

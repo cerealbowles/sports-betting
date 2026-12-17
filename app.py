@@ -41,7 +41,6 @@ import nfl_fd_salaries
 import nfl_recap
 import nfl_stats_db
 import nfl_game_detail
-import nfl_sim_detail
 import cfb_api
 import cfb_model
 import cfb_game_detail
@@ -853,11 +852,8 @@ class NflRecapWeek(db.Model):
   recommended_projection   = db.Column(db.Float)
   recommended_actual       = db.Column(db.Float)
   recommended_players_json = db.Column(db.Text)
-  # Sim Median / Sim Ceiling — the other two /nfl/lineup objectives (see
-  # nfl_fantasy.attach_sim_data()), added after this table/row shape
-  # already existed — see get_or_compute_week_recap()'s self-heal check
-  # (sim_median_actual IS NULL) for how already-persisted rows pick these
-  # up on their first view post-deploy instead of staying permanently null.
+  # Sim Median / Sim Ceiling lineups from the game simulator, retired
+  # 2026-12-17: kept for the rows that have them, no longer read or written.
   sim_median_salary        = db.Column(db.Integer)
   sim_median_actual        = db.Column(db.Float)
   sim_median_players_json  = db.Column(db.Text)
@@ -872,22 +868,13 @@ class NflRecapWeek(db.Model):
   # ranking is dominated by QBs (highest-scoring position on average, but
   # a lineup only ever rosters one), so this is grouped: {'QB': [...],
   # 'RB': [...], ...}. Lets the page show where a picked player actually
-  # ranked against their real positional peers that week. Added alongside
-  # sim_median/sim_ceiling's own later addition; same self-heal
-  # convention. Supersedes an earlier flat-ranking top_players_json
+  # ranked against their real positional peers that week. Rows missing it
+  # are recomputed on view (nfl_recap.get_or_compute_week_recap()). Supersedes an earlier flat-ranking top_players_json
   # column (no longer written to, left in place — this app has no DROP
   # COLUMN mechanism, same as every other superseded column here).
   top_players_by_position_json = db.Column(db.Text)
-  # COMPARISON_LINEUP_COUNT (150) real total_actual scores from alternative
-  # PRE-GAME lineups (nfl_recap._generate_comparison_lineups() — each one
-  # the ILP-optimal lineup under a randomly-weighted blend of this week's
-  # projection/sim_median/sim_ceiling, never 'actual' itself, which would
-  # be look-ahead bias). Lets the page show what PERCENTILE our actual
-  # picks landed at among a population of other defensible pre-game
-  # lineups, not just how they compare to the single hindsight-optimal
-  # one. Sorted list, not each trial's full lineup — the question is
-  # "where do we fall," not "what were the other lineups." Same self-heal
-  # convention as the two fields above it.
+  # 150 alternative pre-game lineup scores, built partly on the retired
+  # game simulator; no longer read or written.
   comparison_lineup_scores_json = db.Column(db.Text)
   created_at               = db.Column(db.DateTime(timezone=True),
                                         default=lambda: datetime.now(timezone.utc))
@@ -925,60 +912,6 @@ class NflFdSalary(db.Model):
             'roster_position': self.roster_position, 'injury': self.injury or ''}
 
 
-class NflSimResult(db.Model):
-  """One player's simulated-fantasy-outcome summary for one upcoming NFL
-  week, written by nfl_game_simulator.simulate_week() from a DAILY
-  BACKGROUND JOB (see _simulate_nfl_week()'s cron registration below) —
-  never computed on a live request. A full-slate simulation at a useful
-  draw count (100+ games per matchup, pure Python, no numpy) takes
-  minutes, not the sub-3-second budget a page load gets elsewhere in this
-  app (see nfl_fantasy.build_player_pool()'s own docstring for that
-  budget) — so /nfl/simulations reads this table instead of re-running
-  anything. See nfl_game_simulator.py's module docstring for what the
-  simulation itself does and doesn't model.
-
-  Upserts on (season, week, player_id) — each day's run OVERWRITES the
-  previous one for the same week rather than accumulating a run history,
-  since what matters to the page is "today's best estimate," not a time
-  series of estimates (unlike NflRecapWeek, which stores a PAST week's
-  permanently-settled result exactly once — this is a rolling estimate
-  for a week that hasn't been played yet, recomputed daily as usage
-  shares/injury news shift through the week).
-
-  sim_draws_json keeps every individual simulated-game point total (not
-  just min/median/max) — same "store the raw data, not just aggregates"
-  reasoning as NflPlay's raw-play rows — so a future UI could show a real
-  distribution (a histogram, a specific percentile) without re-running
-  the simulation."""
-  __tablename__ = 'nfl_sim_results'
-  id              = db.Column(db.Integer, primary_key=True)
-  season          = db.Column(db.Integer, nullable=False, index=True)
-  week            = db.Column(db.Integer, nullable=False, index=True)
-  game_id         = db.Column(db.String(20), nullable=False, index=True)
-  team_id         = db.Column(db.String(20), nullable=False, index=True)
-  opponent_id     = db.Column(db.String(20))
-  player_id       = db.Column(db.String(20), nullable=False, index=True)
-  player_name     = db.Column(db.String(80))
-  position        = db.Column(db.String(10))
-  n_draws         = db.Column(db.Integer, nullable=False)
-  sim_min         = db.Column(db.Float, nullable=False)
-  sim_median      = db.Column(db.Float, nullable=False)
-  sim_max         = db.Column(db.Float, nullable=False)
-  sim_mean        = db.Column(db.Float, nullable=False)
-  sim_draws_json  = db.Column(db.Text)
-  # {field: median} across this player's raw simulated box-score categories
-  # (passingYards, rushingTouchdowns, receptions, ...) — see nfl_game_
-  # simulator.simulate_matchup()'s 'sim_stats' output. NULL for a DST_*
-  # entry (no offensive categories) or a player who never touched the ball
-  # in any draw — lets /nfl/simulations compare predicted STAT LINES, not
-  # just fantasy points, against a Final game's real box score.
-  sim_stats_json  = db.Column(db.Text)
-  computed_at     = db.Column(db.DateTime(timezone=True),
-                               default=lambda: datetime.now(timezone.utc))
-
-  __table_args__ = (db.UniqueConstraint('season', 'week', 'player_id', name='uq_nfl_sim_result'),)
-
-
 class NflProjectionSnapshot(db.Model):
   """Each player's projection as it stood before kickoff, so the combined
   projection can be graded later (/stats/matchups/record) — nothing else
@@ -998,61 +931,13 @@ class NflProjectionSnapshot(db.Model):
   comb_floor   = db.Column(db.Float)
   comb_ceiling = db.Column(db.Float)
   implied_pts  = db.Column(db.Float)
-  sim_median   = db.Column(db.Float)
+  sim_median   = db.Column(db.Float)       # the retired game sim's median; filled through 2026-12-17
   recorded_at  = db.Column(db.DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
   __table_args__ = (db.UniqueConstraint('season', 'week', 'player_id', name='uq_nfl_proj_snap'),)
 
 
-class NflSimGame(db.Model):
-  """Team-score-level companion to NflSimResult's per-player rows — one
-  row per (season, week, game_id) summarizing nfl_game_simulator.
-  simulate_week()'s n simulated games for one matchup: win/loss/tie
-  counts, average final score, and an approximate quarter-by-quarter
-  scoring breakdown. Written by nfl_stats_db.persist_sim_game_summary_db(),
-  read by /nfl/simulations via get_sim_game_summary_db() — same "written
-  by a daily background job, never computed on a live request" reasoning
-  as NflSimResult (see that model's own class docstring for the full
-  rationale).
-
-  'Approximate' quarter breakdown, not a real clock-based one: this
-  simulator has no game-clock model at all (see nfl_game_simulator.py's
-  module docstring) — each drive is bucketed into a quarter by DRIVE
-  ORDER (a side's own drives split into four roughly-equal groups), not
-  real elapsed time. Good for "how did scoring tend to build up," not
-  precise enough to trust for anything that needs a real clock.
-
-  Same upsert-overwrites-previous-day convention as NflSimResult (unique
-  on season/week/game_id) — this is a rolling estimate for an unplayed
-  week, re-computed daily, not a permanent record of a past result the
-  way NflRecapWeek is."""
-  __tablename__ = 'nfl_sim_games'
-  id                  = db.Column(db.Integer, primary_key=True)
-  season              = db.Column(db.Integer, nullable=False, index=True)
-  week                = db.Column(db.Integer, nullable=False, index=True)
-  game_id             = db.Column(db.String(20), nullable=False, index=True)
-  home_team_id        = db.Column(db.String(20), nullable=False)
-  away_team_id        = db.Column(db.String(20), nullable=False)
-  n_sims              = db.Column(db.Integer, nullable=False)
-  home_wins           = db.Column(db.Integer, nullable=False)
-  away_wins           = db.Column(db.Integer, nullable=False)
-  ties                = db.Column(db.Integer, nullable=False, default=0)
-  home_avg_score      = db.Column(db.Float, nullable=False)
-  away_avg_score      = db.Column(db.Float, nullable=False)
-  quarter_scores_json = db.Column(db.Text)
-  # Raw per-run (home_score - away_score) list — lets /nfl/simulations/
-  # <game_id> draw a real margin histogram and compute an empirical
-  # spread-cover probability (sim_math.cover_prob_empirical()) instead of
-  # a normal approximation, same "store the raw data" reasoning as
-  # NflSimResult.sim_draws_json.
-  margins_json        = db.Column(db.Text)
-  computed_at         = db.Column(db.DateTime(timezone=True),
-                                   default=lambda: datetime.now(timezone.utc))
-
-  __table_args__ = (db.UniqueConstraint('season', 'week', 'game_id', name='uq_nfl_sim_game'),)
-
-
 class NbaSimResult(db.Model):
-  """NBA counterpart to NflSimResult — one player's simulated-fantasy-
+  """One NBA player's simulated-fantasy-
   outcome summary for one upcoming NBA game, written by nba_game_
   simulator.simulate_slate() from a daily background job
   (_simulate_nba_slate(), see its cron registration below), never
@@ -1061,12 +946,12 @@ class NbaSimResult(db.Model):
   "today's slate" is the natural rolling-estimate unit here (see
   nba_game_simulator.py's module docstring for what the simulation does
   and doesn't model, and nba_stats_db.persist_sim_results_db() for the
-  upsert-overwrites-previous-run convention, same as NflSimResult's).
+  upsert-overwrites-previous-run convention).
 
   No `position` column (NBA roster data in this app has no position
   field at all — see nba_roster_api.get_roster()'s docstring; /nba/
   simulations shows players ranked by sim_median rather than grouped
-  into position slots the way /nfl/simulations does)."""
+  into position slots the way the NFL rows are)."""
   __tablename__ = 'nba_sim_results'
   id              = db.Column(db.Integer, primary_key=True)
   game_date       = db.Column(db.String(10), nullable=False, index=True)
@@ -1093,10 +978,8 @@ class NbaSimResult(db.Model):
 
 
 class NbaSimGame(db.Model):
-  """Team-score-level companion to NbaSimResult's per-player rows — NBA
-  counterpart to NflSimGame, one row per (game_date, game_id). Unlike
-  NflSimGame's 'approximate' quarter breakdown (NFL's simulator has no
-  real game-clock model), this simulator's periods ARE the real
+  """Team-score-level companion to NbaSimResult's per-player rows, one
+  row per (game_date, game_id). This simulator's periods ARE the real
   resampling unit (see nba_stats_db.get_simulator_quarter_pool_db()), so
   `period_scores_json` reflects actual simulated period-by-period
   scoring, not an order-based approximation."""
@@ -1124,11 +1007,10 @@ class NflRosterSnapshot(db.Model):
   that module already has its own 24h cache, but it's just a module-level
   dict, so it only helps repeat calls WITHIN one long-lived process (the
   real gunicorn app). Every separate `docker exec python3 -c` invocation
-  (e.g. nfl_game_simulator.simulate_week() run standalone to backfill
-  several weeks of simulations) starts with an empty cache and re-fetches
+  (e.g. a backfill run standalone) starts with an empty cache and re-fetches
   every team live from ESPN, even within the same 24h window a DIFFERENT
   process already covered — confirmed live: this was the dominant cost of
-  simulate_week() run standalone (roughly 18 minutes for one week's 32
+  a standalone backfill (roughly 18 minutes for one week's 32
   team lookups, almost entirely live ESPN round-trips). This table gives
   every caller, in every process, a shared cache underneath nfl_roster_
   api's own — see nfl_stats_db.get_or_fetch_roster_db().
@@ -1259,8 +1141,6 @@ def ensure_column_exists():
     _add('nfl_recap_weeks', 'top_players_json',          'TEXT DEFAULT NULL')
     _add('nfl_recap_weeks', 'top_players_by_position_json', 'TEXT DEFAULT NULL')
     _add('nfl_recap_weeks', 'comparison_lineup_scores_json', 'TEXT DEFAULT NULL')
-    _add('nfl_sim_results', 'sim_stats_json', 'TEXT DEFAULT NULL')
-    _add('nfl_sim_games', 'margins_json', 'TEXT DEFAULT NULL')
     _add('game_predictions', 'rec_market',    'TEXT DEFAULT NULL')
     _add('game_predictions', 'rec_side',      'TEXT DEFAULT NULL')
     _add('game_predictions', 'rec_abbr',      'TEXT DEFAULT NULL')
@@ -8287,7 +8167,6 @@ def _snapshot_nfl_projections(pool, games, season, week, force=False):
       r.game_id, r.player_name, r.position, r.team = gid, p['name'], p['position'], p.get('team')
       r.projection, r.combined = p['projection'], p.get('combined')
       r.comb_floor, r.comb_ceiling, r.implied_pts = p.get('comb_floor'), p.get('comb_ceiling'), p.get('implied_pts')
-      r.sim_median = p.get('sim_median') if p.get('game_id') else None
       r.recorded_at = datetime.now(timezone.utc)
     db.session.commit()
   except Exception:
@@ -8305,21 +8184,11 @@ def nfl_lineup():
   the week is eligible. `cap`, `req_<pos>`, and `stack_min` (optional):
   override the salary cap / roster position counts / QB-stack requirement
   for this request only — nothing is persisted, each is just a query param
-  on the same form/page-reload. `objective` (optional: 'projection'
-  [default] / 'sim_median' / 'sim_ceiling' / 'risk_adjusted'): which
-  per-player field optimize_lineup() maximizes — 'sim_median'/'sim_ceiling'
-  come from nfl_game_simulator.py's daily Monte Carlo run (see nfl_fantasy.
-  attach_sim_data()), falling back to 'projection' for any player (e.g.
-  every DST) the simulator doesn't cover. 'risk_adjusted' instead penalizes
-  'projection' by that player's OWN week-to-week scoring volatility (see
-  nfl_fantasy.rolling_stddev()/RISK_PENALTY_K) — a consistent performer
-  outranks a boom-bust one with the same raw projection, unlike every
-  other objective here. `total_projection` on the
-  result is always summed from 'projection' regardless, so the page can
-  show what a sim-optimized lineup is "really" projected at. `sim_range`
-  is the chosen lineup's TRUE joint simulated distribution (floor/
-  median/mean/ceiling), honoring within-game correlation between
-  teammates — see nfl_fantasy.evaluate_lineup_distribution().
+  on the same form/page-reload. The three builds (Safe / Balanced /
+  Ceiling) maximize each player's floor, point and ceiling from the
+  combined projection's ranges (nfl_fantasy.attach_ranges()); each build's
+  score range comes from nfl_fantasy.lineup_range(). `total_projection` on
+  the result is always summed from 'projection'.
 
   Uses nfl_api.build_week_games_light() rather than build_week_schedule_
   context() — this page never renders odds/model/weather/injury data, so
@@ -8386,11 +8255,9 @@ def nfl_lineup():
     nfl_fantasy.assign_single_game_salaries(pool)
   else:
     nfl_fantasy.assign_salaries(pool)
-  draws_by_id = {}
   if pool:
-    nfl_fantasy.attach_sim_data(pool, season, wk)
-    draws_by_id = {pid: r['sim'] for pid, r in nfl_fantasy._sim_rows_by_player(season, wk).items() if r.get('sim')}
     nfl_fantasy.attach_combined(pool, _nfl_implied_points_by_team(selected_games))
+    nfl_fantasy.attach_ranges(pool)
     if not single and len(selected_games) == len(all_games):
       _snapshot_nfl_projections(pool, all_games, season, wk)
 
@@ -8420,14 +8287,8 @@ def nfl_lineup():
                'unmatched': [p['name'] for p in pool if p.get('fd_salary') is None][:8],
                'out': [f"{p['name']} ({p['fd_injury']})" for p in pool if p.get('fd_out')]}
 
-  # Likely out: projected for real volume but the simulator (which reads the
-  # current depth chart) barely plays them — the Week 7 zeros all looked like
-  # this. Never used in a build; shown flagged in the player table.
-  for p in pool:
-    p['likely_out'] = bool(p.get('game_id')) and p['projection'] >= 12 and p['sim_median'] < 2.5
-
   # Matchup adjustment (see nfl_fantasy.matchup_factor): every player gets
-  # adj_floor/adj_median/adj_ceiling; builds only use them when ?adj=1.
+  # adj_floor/adj_point/adj_ceiling; builds only use them when ?adj=1.
   _s = Setting.query.first()
   damping = _s.matchup_damping if _s and _s.matchup_damping is not None else nfl_fantasy.DEFAULT_MATCHUP_DAMPING
   use_adj = request.args.get('adj') == '1'
@@ -8442,11 +8303,11 @@ def nfl_lineup():
       p['mgrade'] = card['grade'] if card else None
       p['mtone'] = card['tone'] if card else 'neutral'
       k = nfl_fantasy.matchup_factor(p['mpct'], damping)
-      p['adj_floor'] = round(p['sim_floor'] * k, 2)
-      p['adj_median'] = round(p['sim_median'] * k, 2)
-      p['adj_ceiling'] = round(p['sim_ceiling'] * k, 2)
+      p['adj_floor'] = round(p['floor'] * k, 2)
+      p['adj_point'] = round(p['point'] * k, 2)
+      p['adj_ceiling'] = round(p['ceiling'] * k, 2)
 
-  usable = [p for p in pool if not p['likely_out'] and not p.get('fd_out')
+  usable = [p for p in pool if not p.get('fd_out')
             and (not use_fd or p.get('fd_salary') is not None)]
   build_pool = [p for p in usable if p['id'] not in bans]
   lock_ids = [pid for pid in locks if pid not in bans]
@@ -8466,23 +8327,18 @@ def nfl_lineup():
                                         locks=lock_ids if with_locks else None)
     if not res:
       return None
-    dist = nfl_fantasy.evaluate_lineup_distribution(res['lineup'], season, wk)
-    res['draws'] = None
-    if dist:
-      d = dist.pop('draws')
-      dist['p_target'] = round(sum(1 for v in d if v >= target) / len(d) * 100)
-      res['draws'] = [round(v, 1) for v in d]
-    res['dist'] = dist
+    res['dist'] = nfl_fantasy.lineup_range(res['lineup'], target)
     res['total_objective'] = round(sum(p[objective] * p.get('mult', 1.0) for p in res['lineup']), 1)
     return res
 
   build_defs = [
-    ('safe', 'Safe', 'sim_floor', "Maximizes every player's sim floor (10th percentile). Fewest disasters."),
-    ('bal', 'Balanced', 'sim_median', 'Maximizes sim median. The middle-of-the-road build.'),
-    ('ceil', 'Ceiling', 'sim_ceiling', "Maximizes every player's sim ceiling (80th percentile). For top-heavy contests."),
+    ('safe', 'Safe', 'floor', "Maximizes every player's floor (10th percentile). Fewest disasters."),
+    ('bal', 'Balanced', 'point', 'Maximizes the combined projection. The middle-of-the-road build.'),
+    ('ceil', 'Ceiling', 'ceiling', "Maximizes every player's ceiling (90th percentile). For top-heavy contests."),
   ]
   if use_adj:
-    build_defs = [(k, l, o.replace('sim_', 'adj_'), d.replace('sim ', 'matchup-adjusted sim ', 1))
+    build_defs = [(k, l, 'adj_' + o, d.replace("every player's ", "every player's matchup-adjusted ", 1)
+                   .replace('the combined projection', 'the matchup-adjusted projection'))
                   for k, l, o, d in build_defs]
   builds = []
   for key, label, objective, desc in build_defs:
@@ -8494,63 +8350,23 @@ def nfl_lineup():
   balanced = builds[1]['res']
   in_balanced = {p['id'] for p in balanced['lineup']} if balanced else set()
 
-  # Player density curves for the table: 2-pt bins from -5 to 45, smoothed.
-  def _curve(d):
-    bins = [0] * 25
-    for v in d:
-      bins[max(0, min(24, int((v + 5) // 2)))] += 1
-    sm = [(bins[max(0, i - 1)] + 2 * bins[i] + bins[min(24, i + 1)]) / 4 for i in range(25)]
-    peak = max(sm) or 1
-    pts = ['0,26'] + [f"{(i + 0.5) / 25 * 100:.1f},{26 - v / peak * 23:.1f}" for i, v in enumerate(sm)] + ['100,26']
-    return ' '.join(pts)
   for p in pool:
-    d = draws_by_id.get(p['id'])
-    # Curve matches the calibrated floor/ceiling; stacks below keep the raw,
-    # index-paired draws (calibrate_draws sorts, which would break pairing).
-    p['curve'] = _curve(nfl_fantasy.calibrate_draws(d, p['position'], p.get('sim_median'))) if d else None
-    p['median_x'] = round(max(0, min(100, (p['sim_median'] + 5) / 50 * 100)), 1)
-    p['value_per_k'] = round(p['sim_median'] / (p['salary'] / 1000), 2) if p['salary'] else None
-  # Value tag (context, not a pick — nfl_value_backtest.py grades it): FanDuel
-  # charges at least $500 less than our model would, and the sim's points per
-  # real $1k are at or above the pool median. Only with real prices loaded.
+    p['value_per_k'] = round(p['point'] / (p['salary'] / 1000), 2) if p['salary'] else None
+  # Value tag (context, not a pick): FanDuel charges at least $500 less than
+  # our model would, and the projected points per real $1k are at or above
+  # the pool median. Only with real prices loaded.
   if use_fd:
     vals = sorted(p['value_per_k'] for p in usable if p.get('value_per_k') is not None)
     med_val = vals[len(vals) // 2] if vals else None
     for p in pool:
       p['fd_value'] = bool(med_val is not None and p.get('price_gap') is not None and p['price_gap'] >= 500
                            and p.get('value_per_k') is not None and p['value_per_k'] >= med_val
-                           and not p['likely_out'] and not p.get('fd_out'))
+                           and not p.get('fd_out'))
 
-  # Stacks: QB + his own WR/TE, judged on PAIRED draws (same simulated game),
-  # so "both boom" is the joint rate, not two marginals multiplied.
-  stacks = []
-  for q in (p for p in usable if p['position'] == 'QB' and p['id'] in draws_by_id):
-    for w in (p for p in usable if p['position'] in ('WR', 'TE') and p['team'] == q['team'] and p['id'] in draws_by_id):
-      a, b = draws_by_id[q['id']], draws_by_id[w['id']]
-      if len(a) != len(b):
-        continue  # pre-fix row holding only touched runs: index i isn't the same game
-      n = len(a)
-      tot = sorted(a[i] + b[i] for i in range(n))
-      w_boom = nfl_fantasy.BOOM_BUST_THRESHOLDS[w['position']][0]
-      stacks.append({'team': q['team'], 'opp': q.get('opponent'), 'qb': q['name'], 'wr': w['name'],
-                     'med': round(tot[n // 2], 1), 'ceil': round(tot[int(0.8 * (n - 1))], 1),
-                     'both_boom': round(sum(1 for i in range(n) if a[i] >= 20 and b[i] >= w_boom) / n * 100),
-                     'sal': q['salary'] + w['salary']})
-  stacks.sort(key=lambda s: -s['ceil'])
-
-  sim_games = nfl_stats_db.get_sim_game_summary_db(season, wk) if all_games else {}
-  sim_players = nfl_stats_db.get_sim_results_db(season, wk) if all_games else {}
+  implied = _nfl_implied_points_by_team(all_games) if all_games else {}
   for g in all_games:
-    sg = sim_games.get(g['game_id'])
-    g['sim'] = sg
     g['slot_key'] = nfl_fantasy.classify_slate_slot(g['game_time_utc'])[0]
-    if sg:
-      teams = sim_players.get(g['game_id'], {})
-      g['sim_starters'] = []
-      for side in ('away', 'home'):
-        rows = teams.get(g[side].get('id')) or teams.get(str(g[side].get('id'))) or []
-        starters = [r['player'] for r in _nfl_sim_card_starters(rows) if r['player'] and r['slot'] != 'DST'][:5]
-        g['sim_starters'].append({'team': g[side]['abbrev'], 'players': starters})
+    g['implied'] = {side: implied.get(g[side].get('abbr') or g[side].get('abbrev')) for side in ('away', 'home')}
 
   # Post-mortem: every settled week's persisted recap, scored as share of
   # that week's best possible lineup per method.
@@ -8558,15 +8374,12 @@ def nfl_lineup():
                 if r.best_actual]
   recap = None
   if recap_rows:
-    methods = [('Projection', 'recommended_actual'), ('Sim median', 'sim_median_actual'), ('Sim ceiling', 'sim_ceiling_actual')]
-    rows = [r for r in recap_rows if all(getattr(r, f) is not None for _, f in methods)]
+    rows = [r for r in recap_rows if r.recommended_actual is not None]
     if rows:
-      winners = [max(methods, key=lambda m: getattr(r, m[1]))[0] for r in rows]
-      recap = {'weeks': len(rows), 'methods': [
-        {'label': lbl, 'share': round(sum(getattr(r, f) for r in rows) / sum(r.best_actual for r in rows) * 100, 1),
-         'won': winners.count(lbl)} for lbl, f in methods]}
+      recap = {'weeks': len(rows),
+               'share': round(sum(r.recommended_actual for r in rows) / sum(r.best_actual for r in rows) * 100, 1)}
       last = rows[-1]
-      zeros = [p for p in json.loads(last.sim_median_players_json or '[]') + json.loads(last.recommended_players_json or '[]')
+      zeros = [p for p in json.loads(last.recommended_players_json or '[]')
                if p.get('actual') == 0 and p.get('projection')]
       seen = set()
       recap['zeros'] = [z for z in zeros if not (z['id'] in seen or seen.add(z['id']))][:5]
@@ -8579,7 +8392,7 @@ def nfl_lineup():
     players.sort(key=lambda p: p['projection'], reverse=True)
     for i, p in enumerate(players, start=1):
       p['position_rank'] = i
-  pool.sort(key=lambda p: p['sim_median'], reverse=True)
+  pool.sort(key=lambda p: p['point'], reverse=True)
 
   req_parts = [f"{count} {pos}" for pos, count in roster_requirements.items() if count > 0]
   roster_requirements_summary = (', '.join(req_parts[:-1]) + ' and ' + req_parts[-1]) if len(req_parts) > 1 else (req_parts[0] if req_parts else 'no players')
@@ -8591,7 +8404,7 @@ def nfl_lineup():
                                    f"(QB/RB/WR/TE/DST), from both teams")
 
   methodology = nfl_fantasy.methodology_context(salary_cap, roster_requirements, stack_min, None,
-                                                sim_enabled=True, objective='sim_median')
+                                                objective='point')
   if single:
     methodology['single_game'] = {'mvp_points': nfl_fantasy.SINGLE_GAME_MVP_POINTS_MULT, 'mvp_salary': mvp_salary_mult,
                                   'flex': nfl_fantasy.SINGLE_GAME_FLEX, 'band': nfl_fantasy.SINGLE_GAME_SALARY_BAND,
@@ -8599,7 +8412,7 @@ def nfl_lineup():
   resp = make_response(render_template('nfl_lineup.html', week_ctx=week_ctx, subnav_sport='NFL',
                          all_games=all_games, games_by_slot=games_by_slot, selected_ids=selected_ids,
                          pool=pool, usable_count=len(usable), builds=builds, in_balanced=in_balanced,
-                         locks=lock_ids, bans=bans, stacks=stacks[:4], recap=recap, target=target,
+                         locks=lock_ids, bans=bans, recap=recap, target=target,
                          ladder=ladder, use_adj=use_adj, damping=damping,
                          fmt=fmt, single=single, mvp_salary_mult=mvp_salary_mult,
                          fd_info=fd_info, fdmsg=request.args.get('fdmsg'),
@@ -8662,122 +8475,6 @@ def _nfl_fd_slates(season, week):
     slates[r.slate_id].append(r.as_row())
   return dict(slates)
 
-
-NFL_SIM_CARD_SLOTS = [('QB', 'QB'), ('RB', 'RB1'), ('RB', 'RB2'), ('WR', 'WR1'), ('WR', 'WR2'), ('WR', 'WR3'), ('TE', 'TE'),
-                       ('DST', 'DST')]
-
-def _nfl_sim_card_starters(players):
-  """players: one side's list of per-player sim-result dicts (same shape
-  get_sim_results_db() returns). Returns an ordered list matching
-  NFL_SIM_CARD_SLOTS — [{'slot': 'RB1', 'player': {...} or None}, ...] —
-  the top `n`th-ranked (by sim_median) player at each position, for the
-  compact starters row on each /nfl/simulations card. A position with
-  fewer stored players than slots (e.g. a team the background job only
-  found one usable TE for) gets `None` for the missing slot rather than
-  an error — same "a real gap beats a wrong guess" convention as the rest
-  of this app; the template just renders a dash for it."""
-  by_pos = defaultdict(list)
-  for p in players:
-    by_pos[p['position']].append(p)
-  for lst in by_pos.values():
-    lst.sort(key=lambda p: -p['sim_median'])
-  taken = defaultdict(int)
-  starters = []
-  for pos, slot in NFL_SIM_CARD_SLOTS:
-    idx = taken[pos]
-    taken[pos] += 1
-    pool = by_pos.get(pos, [])
-    starters.append({'slot': slot, 'player': pool[idx] if idx < len(pool) else None})
-  return starters
-
-# Ordered (field, short label) pairs for the predicted-vs-actual box-score
-# stat line /nfl/simulations shows under each player's name — see
-# nfl_game_simulator.simulate_matchup()'s 'sim_stats' output for where the
-# field names (passingYards, rushingTouchdowns, ...) come from. Order
-# matters here (passing before rushing before receiving, yards before
-# touchdowns) since _nfl_sim_stat_compare() renders them in this sequence.
-NFL_SIM_STAT_LABELS = [
-  ('passingYards', 'py'), ('passingTouchdowns', 'pTD'), ('interceptions', 'INT'),
-  ('rushingYards', 'ry'), ('rushingTouchdowns', 'rTD'),
-  ('receivingYards', 'recy'), ('receptions', 'rec'), ('receivingTouchdowns', 'recTD'),
-]
-
-def _nfl_sim_stat_compare(row):
-  """Sets row['stat_compare'] to an ordered [{'label', 'pred', 'actual'}]
-  list for whichever NFL_SIM_STAT_LABELS fields this player's own
-  'sim_stats' (nfl_game_simulator's predicted per-category median)
-  actually covers — a pure receiver's row never gets a 'ry'/'rTD' entry,
-  since sim_stats itself never has rushing fields for a player the
-  simulator never had rush the ball in any draw. 'actual' is None (not 0)
-  until _attach_actual_to_nfl_sim_game() has filled in row['actual_stats']
-  for a Final game with an ingested box score — same "a real gap beats a
-  wrong guess" convention used everywhere else here. No-op (leaves
-  'stat_compare' unset) for a DST_* row or one with no sim_stats at all."""
-  sim_stats = row.get('sim_stats')
-  if not sim_stats:
-    return
-  actual_stats = row.get('actual_stats') or {}
-  compare = []
-  for field, label in NFL_SIM_STAT_LABELS:
-    if field not in sim_stats:
-      continue
-    actual_value = actual_stats.get(field)
-    compare.append({
-      'label': label,
-      'pred': round(sim_stats[field], 1),
-      'actual': round(nfl_fantasy._num(actual_value), 1) if actual_value is not None else None,
-    })
-  row['stat_compare'] = compare
-
-def _attach_actual_to_nfl_sim_game(g, home_rows, away_rows):
-  """Mutates `g` (adds 'actual_home_score'/'actual_away_score' when known)
-  and every row in home_rows/away_rows (adds 'actual' fantasy points and
-  'actual_stats' — the real flattened box-score categories, same field
-  names as each row's own 'sim_stats' median — so the template can show
-  predicted vs. real side by side) in place. No-op (every added field left
-  unset) for a game that isn't 'Final' yet, or one whose box score hasn't
-  been ingested into PlayerGameStat yet (the nightly stats self-heal job
-  usually has it by the time a past week's page is viewed, but this is a
-  live request, not a guarantee) — same "a real gap beats a wrong guess"
-  convention as the rest of this app: no row claims a 0 it doesn't
-  actually know. Always sets 'actual_home_score'/'actual_away_score' to at
-  least None (never leaves the key missing) — the template's own `is not
-  none` guard needs a real None there, not Jinja's Undefined, which
-  compares unequal to None and would make the guard pass with nothing to
-  show."""
-  g['actual_home_score'] = g.get('actual_home_score')
-  g['actual_away_score'] = g.get('actual_away_score')
-  if g.get('status') != 'Final':
-    return
-  score = nfl_stats_db.get_actual_game_score_db(g['game_id'])
-  if score:
-    g['actual_home_score'] = score['home_score']
-    g['actual_away_score'] = score['away_score']
-
-  boxscore = nfl_stats_db.get_game_boxscore_db(g['game_id'])
-  home_id, away_id = g['home'].get('id'), g['away'].get('id')
-  sides = ((home_id, away_id, home_rows, score.get('away_score') if score else None),
-           (away_id, home_id, away_rows, score.get('home_score') if score else None))
-  for team_id, opponent_id, rows, points_allowed in sides:
-    box_rows = boxscore.get(team_id, [])
-    if not box_rows:
-      continue  # box score not ingested yet for this team — leave 'actual' unset, not a false 0
-    actual_by_id = {r['id']: (r.get('categories') or {}) for r in box_rows}
-    dst_agg = nfl_fantasy.aggregate_dst_game(box_rows)
-    for row in rows:
-      pid = row['player_id']
-      if pid.startswith('DST_'):
-        if points_allowed is not None:
-          row['actual'] = nfl_fantasy.compute_dst_fantasy_points(points_allowed, dst_agg)
-        continue
-      cats = actual_by_id.get(pid)
-      row['actual'] = nfl_fantasy.compute_fantasy_points(cats) if cats is not None else 0.0
-      if cats:
-        flat = {}
-        for group in cats.values():
-          if isinstance(group, dict):
-            flat.update(group)
-        row['actual_stats'] = flat
 
 def _start_sit_call(conf):
   """Confidence -> (label, tone) for a start/sit call. Thresholds are on the
@@ -9231,119 +8928,19 @@ def api_fantasy_week():
 
 
 @app.route('/nfl/simulations')
-def nfl_simulations_page():
-  """Shows this week's stored game-simulation results (NflSimResult/
-  NflSimGame) — written by a daily background job (_simulate_nfl_week(),
-  app.py's own cron registration), never computed here. See
-  nfl_game_simulator.py's module docstring for what the simulation does
-  (resamples real historical plays drive-by-drive, team-conditioned by
-  offense/defense grade, correlated player outcomes within each simulated
-  game) and doesn't (no live game-clock — the 'quarter' breakdown is an
-  approximation by drive order, not real elapsed time; hand-set, not
-  backtested, conditioning/4th-down constants), which is why game-level
-  win% here shouldn't be read as a real moneyline estimate — see this
-  app's actual NFL win-probability model, nfl_model.py, for that.
-
-  Also shows this week's real-vs-simulated accuracy (get_sim_week_
-  accuracy_db()) at the top — win-pick accuracy/Brier/score error against
-  whichever of this week's games are already Final; naturally empty for a
-  week that hasn't been played yet.
-
-  `week` (optional query param): same pattern as /nfl/lineup; defaults to
-  the current week. A week with no stored results yet (the background job
-  hasn't run since this week became current, or every game is a bye)
-  renders the empty state rather than an error."""
-  week = request.args.get('week', type=int)
-  week_ctx = nfl_api.build_week_games_light(week)
-  season, actual_week = week_ctx['season'], week_ctx['week']
-
-  results_by_game = nfl_stats_db.get_sim_results_db(season, actual_week)
-  game_summaries = nfl_stats_db.get_sim_game_summary_db(season, actual_week)
-  week_accuracy = nfl_stats_db.get_sim_week_accuracy_db(season, actual_week)
-  games = []
-  for g in week_ctx['games']:
-    teams = results_by_game.get(g['game_id'], {})
-    home_rows = teams.get(g['home'].get('id'), [])
-    away_rows = teams.get(g['away'].get('id'), [])
-    if not home_rows and not away_rows:
-      continue
-    for row in home_rows + away_rows:
-      row.setdefault('actual', None)
-      row.setdefault('actual_stats', None)
-    _attach_actual_to_nfl_sim_game(g, home_rows, away_rows)
-    for row in home_rows + away_rows:
-      _nfl_sim_stat_compare(row)
-    summary = game_summaries.get(g['game_id'])
-    win_pick_correct = None
-    if (summary and g.get('actual_home_score') is not None
-        and g.get('actual_away_score') is not None):
-      picked_home = summary['home_win_pct'] >= summary['away_win_pct']
-      real_home_won = g['actual_home_score'] > g['actual_away_score']
-      win_pick_correct = picked_home == real_home_won
-    games.append({
-      **g,
-      'home_players': home_rows, 'away_players': away_rows,
-      'home_starters': _nfl_sim_card_starters(home_rows),
-      'away_starters': _nfl_sim_card_starters(away_rows),
-      'summary': summary,
-      'win_pick_correct': win_pick_correct,
-    })
-
-  resp = make_response(render_template('nfl_simulations.html', subnav_sport='NFL',
-                         week_ctx=week_ctx, season=season, week=actual_week, games=games,
-                         week_accuracy=week_accuracy))
-  return _set_last_sport_cookie(resp, 'NFL')
-
 @app.route('/nfl/simulations/<game_id>')
-def nfl_sim_detail_page(game_id):
-  """Per-game companion to /nfl/simulations (SIM-HANDOFF.md): outcome
-  hero, an agreement table against the real betting model (nfl_model.py)
-  and FanDuel, player fantasy-range projections, player-pair correlations,
-  and the margin histogram / quarter breakdown — all assembled by
-  nfl_sim_detail.build_sim_detail() from whatever the daily sim job
-  (NflSimResult/NflSimGame) and nfl_game_detail.py already have real data
-  for. Redirects to the list page if this game hasn't been simulated yet
-  (same "a real gap beats a wrong guess" convention as the rest of this
-  app — no point rendering an empty detail page)."""
-  detail = nfl_sim_detail.build_sim_detail(game_id)
-  if not detail:
-    return redirect(url_for('nfl_simulations_page'))
-  return render_template('sim_detail.html', detail=detail, game_id=game_id, subnav_sport='NFL')
+def nfl_simulations_retired(game_id=None):
+  """The NFL game simulator and its pages were retired 2026-12-17: on 2026
+  weeks 6-14 its player medians were further off than ESPN's projection
+  (and added nothing with DraftKings' prop lines), its margins and totals
+  further off than DraftKings' line, and its stored runs had been rewritten
+  after kickoff. Old links land on the game page or the lineup builder."""
+  return redirect(url_for('nfl_game_detail_page', game_id=game_id) if game_id else url_for('nfl_lineup'))
 
-@app.route('/nfl/simulations/<game_id>/rerun', methods=['POST'])
-def nfl_sim_rerun(game_id):
-  """Re-runs just this one matchup's simulation synchronously (the "Re-run
-  sim" button) and overwrites its stored NflSimResult/NflSimGame rows,
-  rather than the full-week background job — a single matchup at the
-  default draw count is a web-request-sized wait, not the minutes a whole
-  slate takes (see NflSimResult's class docstring), so this is safe to run
-  on a live request instead of needing its own cron job."""
-  import nfl_game_simulator
-  g, season, week = nfl_game_detail.find_game(game_id)
-  if not g:
-    return redirect(url_for('nfl_simulations_page'))
-  home_id, away_id = g['home'].get('id'), g['away'].get('id')
-  sim = nfl_game_simulator.simulate_matchup(home_id, away_id)
-  for side, team_id, opponent_id in (('home', home_id, away_id), ('away', away_id, home_id)):
-    roster = {p['id']: p for p in nfl_stats_db.get_or_fetch_roster_db(team_id)}
-    team_name = g[side].get('name', '')
-    results = []
-    for player_id, outcome in sim['players'][side].items():
-      if player_id.startswith('DST_'):
-        name, position = f"{team_name} D/ST", 'DST'
-      else:
-        info = roster.get(player_id, {})
-        name, position = info.get('name'), info.get('position')
-      results.append({'player_id': player_id, 'player_name': name, 'position': position,
-                       'n_draws': len(outcome['sim']), **outcome})
-    nfl_stats_db.persist_sim_results_db(season, week, game_id, team_id, opponent_id, results)
-  nfl_stats_db.persist_sim_game_summary_db(season, week, game_id, home_id, away_id, sim['game'])
-  return redirect(url_for('nfl_sim_detail_page', game_id=game_id))
 
 # Ordered (field, short label) pairs for the predicted-vs-actual stat line
-# /nba/simulations shows under each player's name — NBA counterpart to
-# NFL_SIM_STAT_LABELS, just the flat FanDuel NBA categories (no
-# passing/rushing/receiving split to order around).
+# /nba/simulations shows under each player's name: the flat FanDuel NBA
+# categories.
 NBA_SIM_STAT_LABELS = [
   ('points', 'pts'), ('rebounds', 'reb'), ('assists', 'ast'), ('steals', 'stl'),
   ('blocks', 'blk'), ('turnovers', 'tov'),
@@ -9355,17 +8952,16 @@ NBA_SIM_CARD_STARTER_COUNT = 5  # no roster position data for NBA (see nba_roste
 def _nba_sim_card_starters(players):
   """players: one side's list of per-player sim-result dicts (same shape
   nba_stats_db.get_sim_results_db() returns). Returns the top
-  NBA_SIM_CARD_STARTER_COUNT players by sim_median — NBA counterpart to
-  _nfl_sim_card_starters(), simpler since there's no position slot to
+  NBA_SIM_CARD_STARTER_COUNT players by sim_median — simpler than a
+  position-slot layout, since there's no position slot to
   fill (no NBA position data anywhere in this app to slot by)."""
   ranked = sorted(players, key=lambda p: -p['sim_median'])
   return ranked[:NBA_SIM_CARD_STARTER_COUNT]
 
 def _nba_sim_stat_compare(row):
-  """Sets row['stat_compare'] — NBA counterpart to _nfl_sim_stat_compare(),
-  see that function's docstring. Every NBA_SIM_STAT_LABELS field is always
-  present in sim_stats here (unlike NFL's position-dependent categories),
-  so no field-presence check is needed."""
+  """Sets row['stat_compare']: [{'label', 'sim', 'actual'}] for each
+  NBA_SIM_STAT_LABELS field, actual None until the box score is in. Every
+  field is always present in sim_stats here, so no presence check."""
   sim_stats = row.get('sim_stats')
   if not sim_stats:
     return
@@ -9383,11 +8979,10 @@ def _nba_sim_stat_compare(row):
   row['stat_compare'] = compare
 
 def _attach_actual_to_nba_sim_game(g, home_rows, away_rows):
-  """Mutates `g` and every row in home_rows/away_rows in place — NBA
-  counterpart to _attach_actual_to_nfl_sim_game(), see that function's
-  docstring for the full "only ever shows a real gap, never a false 0"
-  reasoning. No DST-style synthesized entries here (no basketball
-  equivalent — see nba_game_simulator.py's module docstring)."""
+  """Mutates `g` and every row in home_rows/away_rows in place: final
+  scores and each player's actual points and stats once the box score is
+  ingested. A player missing from it keeps 'actual' unset rather than a
+  false 0."""
   g['actual_home_score'] = g.get('actual_home_score')
   g['actual_away_score'] = g.get('actual_away_score')
   if g.get('status') != 'Final':
@@ -9419,7 +9014,7 @@ def nba_simulations_page():
   """Shows this slate date's stored game-simulation results (NbaSimResult/
   NbaSimGame) — written by a daily background job (_simulate_nba_slate(),
   see this app's own cron registration below), never computed here.
-  NBA counterpart to /nfl/simulations; see nba_game_simulator.py's module
+  See nba_game_simulator.py's module
   docstring for what the simulation does (resamples real historical
   period-by-period scoring, team-conditioned by a single points-allowed
   factor, usage-share player attribution) and doesn't (no play-level
@@ -9478,12 +9073,12 @@ def nba_simulations_page():
                          slate_accuracy=slate_accuracy))
   return _set_last_sport_cookie(resp, 'NBA')
 
-NFL_RECAP_OBJECTIVES = [('recommended', 'Projection'), ('sim_median', 'Sim Median'), ('sim_ceiling', 'Sim Ceiling')]
+NFL_RECAP_OBJECTIVES = [('recommended', 'Projection')]
 
 def _nfl_recap_season_summary(weeks):
   """weeks: nfl_recap_page()'s own already-fetched list of nfl_recap.
   get_or_compute_week_recap() dicts — no new DB queries here, pure
-  aggregation. Compares the three PREDICTED candidates (not best_possible,
+  aggregation. Scores the PREDICTED candidate(s) (not best_possible,
   which by construction is always >= the others and isn't itself a
   prediction to score) against each other and against that week's own
   best_possible ceiling, across every is_feasible week. Returns None if
@@ -9525,36 +9120,6 @@ def _nfl_recap_season_summary(weeks):
     })
   return {'weeks_scored': len(feasible), 'objectives': objectives}
 
-def _attach_lineup_percentiles(weeks):
-  """Mutates each feasible week dict in place, adding 'lineup_percentiles'
-  ({objective_key: {'beat', 'n', 'percentile'}}) and 'comparison_
-  distribution' (min/p25/median/p75/max of that week's 150 alternative-
-  lineup scores — see nfl_recap._generate_comparison_lineups()). 'beat'
-  is how many of the stored comparison scores our actual score beat
-  (strictly), 'percentile' that as a 0-100 number. A week missing
-  comparison_lineup_scores (shouldn't happen once self-healed, but a
-  genuinely zero-game-history week never reaches here anyway since it's
-  not is_feasible) is left untouched rather than divide-by-zero."""
-  for w in weeks:
-    if not w.get('is_feasible'):
-      continue
-    scores = w.get('comparison_lineup_scores') or []
-    n = len(scores)
-    if not n:
-      continue
-    percentiles = {}
-    for key in ('recommended', 'sim_median', 'sim_ceiling'):
-      actual = w[key].get('total_actual')
-      if actual is None:
-        continue
-      beat = sum(1 for s in scores if s < actual)
-      percentiles[key] = {'beat': beat, 'n': n, 'percentile': round(100 * beat / n, 1)}
-    w['lineup_percentiles'] = percentiles
-    w['comparison_distribution'] = {
-      'min': scores[0], 'p25': scores[int(0.25 * (n - 1))], 'median': scores[n // 2],
-      'p75': scores[int(0.75 * (n - 1))], 'max': scores[-1],
-    }
-
 @app.route('/nfl/recap')
 def nfl_recap_page():
   """Season recap — every already-completed NFL week this season, the
@@ -9569,7 +9134,6 @@ def nfl_recap_page():
       weeks.append(recap)
   weeks.reverse()
   recap_summary = _nfl_recap_season_summary(weeks)
-  _attach_lineup_percentiles(weeks)
 
   resp = make_response(render_template('nfl_recap.html', subnav_sport='NFL',
                          recap_summary=recap_summary,
@@ -10147,7 +9711,6 @@ def _build_nfl_matchup_board(day=None):
     future = [d for d in days if d['date'] >= today]
     day = (future[0] if future else (days[-1] if days else {'date': today}))['date']
 
-  sims = nfl_stats_db.get_sim_game_summary_db(season, wk)
   profile = _nfl_league_defense_profile(season)
 
   # Once a game kicks off the live feed stops carrying a spread, so live and
@@ -10211,16 +9774,14 @@ def _build_nfl_matchup_board(day=None):
                   'tone': mb.grade_style(pct)})
     return out
 
-  # Player sim distributions for the whole week (same pipeline as the Lab).
+  # Player projections and ranges for the whole week (same pipeline as the Lab).
   light = nfl_api.build_week_games_light(wk)
   pool = nfl_fantasy.build_player_pool(light['games']) if light['games'] else []
   if pool:
-    nfl_fantasy.attach_sim_data(pool, season, wk)
     live_odds = {g['game_id']: g.get('odds') or {} for d in week_ctx['days'] for g in d['games']}
     nfl_fantasy.attach_combined(pool, _nfl_implied_points_by_team(light['games'], live_odds))
+    nfl_fantasy.attach_ranges(pool)
     _snapshot_nfl_projections(pool, light['games'], season, wk)
-  for p in pool:
-    p['likely_out'] = bool(p.get('game_id')) and p['projection'] >= 12 and p['sim_median'] < 2.5
   players_by_team = defaultdict(list)
   for p in pool:
     if p['position'] != 'DST' and p.get('team'):
@@ -10241,10 +9802,8 @@ def _build_nfl_matchup_board(day=None):
     card = _nfl_build_matchup_card(profile, opp_def_id, p['position']) if opp_def_id else None
     pct = round(card['pct']) if card else None
     return {'id': p['id'], 'name': p['name'], 'pos': p['position'], 'team': p.get('team'),
-            'proj': round(p['projection'], 1), 'floor': round(p['sim_floor'], 1),
-            'med': round(p['sim_median'], 1), 'ceil': round(p['sim_ceiling'], 1),
-            'out': p['likely_out'], 'boom': (not p['likely_out']) and p['sim_ceiling'] >= 25,
-            'has_sim': bool(p.get('game_id')),
+            'proj': round(p['projection'], 1), 'floor': round(p['floor'], 1),
+            'med': round(p['point'], 1), 'ceil': round(p['ceiling'], 1), 'boom': p['ceiling'] >= 25,
             'comb': p.get('combined'), 'comb_floor': p.get('comb_floor'), 'comb_ceil': p.get('comb_ceiling'),
             'comb_market': p.get('comb_market'), 'implied': p.get('implied_pts'),
             'grade': card['grade'] if card else None, 'pct': pct, 'tone': mb.grade_style(pct)}
@@ -10275,32 +9834,34 @@ def _build_nfl_matchup_board(day=None):
           factors = []
       margin = spread_model.best_margin('NFL', factors, model_hp) if model_hp is not None else None
       model_h = mb.spread_from_margin(margin)
-      sim = sims.get(g['game_id'])
-      sim_h = sim['home_avg_score'] if sim else None
-      sim_a = sim['away_avg_score'] if sim else None
+      total_line = odds.get('total_line')
+      if total_line is None and pred is not None:
+        total_line = pred.total_pick_line
+      imp_h = nfl_fantasy.implied_team_points(mkt_h, total_line, True)
+      imp_a = nfl_fantasy.implied_team_points(mkt_h, total_line, False)
       if started:
         diff = lambda t, _d=g_date: diff_before(t.get('name'), _d)
       else:
         diff = lambda t: diff_pg.get(t.get('name'))
-      read = mb.read_game(mkt_h, model_h, sim_h, sim_a, diff(home), diff(away))
+      read = mb.read_game(mkt_h, model_h, diff(home), diff(away))
       vol_a, vol_h = offense(away.get('id')), offense(home.get('id'))
-      script = mb.script_read(a, h, vol_a, vol_h, sim_a, sim_h)
+      script = mb.script_read(a, h, vol_a, vol_h, imp_a, imp_h)
       move = _nfl_line_move_text(g)
-      total = round(sim_h + sim_a) if sim else None
+      total = None if total_line is None else round(total_line, 1)
 
-      def team_side(t, diff_pg, line, sim_pts):
+      def team_side(t, diff_pg, line, pts):
         split = f"{t.get('split_w', 0)}–{t.get('split_l', 0)} {(t.get('split_label') or '').lower()}".strip()
         return {'abbr': t['abbr'], 'id': t.get('id'), 'logo': t.get('logo_url'),
                 'record': f"{t.get('wins', 0)}–{t.get('losses', 0)}", 'split': split,
                 'diff_pg': None if diff_pg is None else round(diff_pg, 1),
-                'line': mb.fmt_line(line), 'sim': None if sim_pts is None else round(sim_pts)}
+                'line': mb.fmt_line(line), 'proj': None if pts is None else round(pts, 1)}
 
       def vol(v):
         return None if not v else {k: round(v[k], 1) for k in ('pass_att_pg', 'pass_yds_pg', 'rush_att_pg', 'rush_yds_pg')}
 
       sides = []
       for t, opp in ((away, home), (home, away)):
-        ps = sorted(players_by_team.get(t['abbr'], []), key=lambda p: p['sim_median'], reverse=True)[:7]
+        ps = sorted(players_by_team.get(t['abbr'], []), key=lambda p: p['point'], reverse=True)[:7]
         sides.append({'team': t['abbr'], 'players': [player_row(p, opp.get('id')) for p in ps],
                       'rush': [{'name': r['player_name'], 'sacks': r['sacks'], 'hits': r['qb_hits']}
                                for r in rushers_by_team.get(t['abbr'], [])[:2]]})
@@ -10314,15 +9875,14 @@ def _build_nfl_matchup_board(day=None):
         'id': f'{a}-{h}', 'game_id': g['game_id'], 'day': d['date'], 'kick': kick.isoformat() if kick else None,
         'time': kick_label, 'status': g.get('status'), 'away': a, 'home': h,
         'href': url_for('nfl_game_detail_page', game_id=g['game_id']),
-        'teams': [team_side(away, diff(away), None if mkt_h is None else -mkt_h, sim_a),
-                  team_side(home, diff(home), mkt_h, sim_h)],
+        'teams': [team_side(away, diff(away), None if mkt_h is None else -mkt_h, imp_a),
+                  team_side(home, diff(home), mkt_h, imp_h)],
         'mkt_h': mkt_h, 'mkt_label': f'{h} {mb.fmt_line(mkt_h)}' if mkt_h is not None else None,
         'line_source': line_source,
         'move': move,
         'wp': {'market': round(odds['home_implied'] * 100) if odds.get('home_implied') else None,
-               'model': round(model_hp * 100) if model_hp is not None else None,
-               'sim': round(sim['home_win_pct']) if sim else None},
-        'sim_score': f'{a} {sim_a:.0f}–{sim_h:.0f} {h}' if sim else None,
+               'model': round(model_hp * 100) if model_hp is not None else None},
+        'proj_score': f'{a} {imp_a:g}–{imp_h:g} {h}' if imp_a is not None else None,
         'total': total, 'env': mb.env_tag(total),
         'fx': [{'label': f'{a} O vs {h} D', 'cells': grades(a, home.get('id')), 'vol': vol(vol_a)},
                {'label': f'{h} O vs {a} D', 'cells': grades(h, away.get('id')), 'vol': vol(vol_h)}],
@@ -10361,15 +9921,14 @@ def _build_nfl_matchup_board(day=None):
         if c['pct'] is None:
           continue
         want = ('WR', 'TE') if c['pos'] == 'WR/TE' else (c['pos'],)
-        cands = sorted((p for p in roster if p['position'] in want and not p['likely_out']),
-                       key=lambda p: p['sim_median'], reverse=True)
+        cands = sorted((p for p in roster if p['position'] in want), key=lambda p: p['point'], reverse=True)
         spots.append({'team': team, 'pos': c['pos'], 'opp': opp, 'pct': c['pct'],
                       'player': cands[0]['name'] if cands else None,
-                      'med': round(cands[0]['sim_median'], 1) if cands else None})
+                      'med': round(cands[0]['point'], 1) if cands else None})
   smash = sorted(spots, key=lambda s: s['pct'], reverse=True)[:8]
   walls = sorted(spots, key=lambda s: s['pct'])[:8]
 
-  # Players of the day + likely-out list, from the day's games only.
+  # Players of the day, from the day's games only.
   by_id = {g['id']: g for g in day_games}
   team_game = {}
   for g in day_games:
@@ -10379,8 +9938,8 @@ def _build_nfl_matchup_board(day=None):
   pod = []
   for pos, label in (('QB', 'Quarterbacks'), ('RB', 'Running backs'), ('WR', 'Receivers'), ('TE', 'Tight ends')):
     rows = []
-    for p in sorted((p for p in day_players if p['position'] == pos and not p['likely_out']),
-                    key=lambda p: p['sim_median'], reverse=True)[:5]:
+    for p in sorted((p for p in day_players if p['position'] == pos),
+                    key=lambda p: p['point'], reverse=True)[:5]:
       g = team_game[p['team']]
       opp = g['home'] if g['away'] == p['team'] else g['away']
       opp_id = next((t['id'] for t in g['teams'] if t['abbr'] == opp), None)
@@ -10394,9 +9953,6 @@ def _build_nfl_matchup_board(day=None):
         row['game_read_tone'] = 'muted'
       rows.append(row)
     pod.append({'pos': label, 'rows': rows})
-  outs = [{'name': p['name'], 'team': p['team'], 'pos': p['position'],
-           'proj': round(p['projection'], 1), 'med': round(p['sim_median'], 1)}
-          for p in day_players if p['likely_out']]
   rushers = sorted(({'name': r['player_name'], 'team': t, 'opp': (team_game[t]['home'] if team_game[t]['away'] == t else team_game[t]['away']),
                      'sacks': r['sacks'], 'hits': r['qb_hits']}
                     for t in team_game for r in rushers_by_team.get(t, [])[:2]),
@@ -10420,7 +9976,7 @@ def _build_nfl_matchup_board(day=None):
                    'sub': f"{close['mkt_label']} · {close['teams'][0]['record']} at {close['teams'][1]['record']}"})
   if envs:
     glance.append({'label': 'Best fantasy environment', 'game': f"{envs[0]['away']} @ {envs[0]['home']}",
-                   'sub': f"Sim total {envs[0]['total']} pts"})
+                   'sub': f"DraftKings total {envs[0]['total']:g}"})
   paper = _paper_record('NFL')
   if paper and paper['graded']:
     roi = paper['roi'] or 0.0
@@ -10458,12 +10014,11 @@ def _build_nfl_matchup_board(day=None):
                  'side': g['side_label'], 'edge': round(abs(g['comp']), 1)} for g in targets],
     'avoids': [{'id': g['id'], 'game': f"{g['away']} @ {g['home']}",
                 'why': 'Model → ' + (g['home'] if (g['edges']['model'] or 0) > 0 else g['away'])
-                       + ', sim → ' + (g['home'] if (g['edges']['sim'] or 0) > 0 else g['away'])}
+                       + ', point diff → ' + (g['home'] if (g['edges']['form'] or 0) > 0 else g['away'])}
                for g in avoids],
     'dogs': dogs, 'leaning': leaning, 'glance': glance,
-    'heat': heat, 'smash': smash, 'walls': walls, 'pod': pod, 'outs': outs, 'rushers': rushers,
+    'heat': heat, 'smash': smash, 'walls': walls, 'pod': pod, 'rushers': rushers,
     'envs': [{'id': g['id'], 'game': f"{g['away']} @ {g['home']}", 'total': g['total'], 'tag': g['env']} for g in envs],
-    'sims_missing': sum(1 for g in day_games if g['total'] is None),
   }
 
 
@@ -12021,23 +11576,6 @@ def _nhl_stats_self_heal():
         pass
 
 
-def _simulate_nfl_week():
-    """Daily background job: runs nfl_game_simulator.simulate_week() for
-    the current NFL week and persists results to NflSimResult (see that
-    model's class docstring for why this can't just run on a page
-    request — a full-slate simulation at a useful draw count takes
-    minutes). Scheduled after the stats self-heal / news-ingestion jobs
-    above so the usage-share and injury data it reads is already caught
-    up for the day. Off-season / bye-week-only weeks naturally produce
-    zero games from nfl_api and this is a no-op, same as the other
-    self-heal jobs' own graceful-empty-case handling."""
-    try:
-        import nfl_game_simulator
-        nfl_game_simulator.simulate_week()
-    except Exception:
-        pass
-
-
 SNAPSHOT_LOOKAHEAD_HOURS = 6
 
 
@@ -12126,7 +11664,6 @@ def _snapshot_nfl_projections_job():
       pool = nfl_fantasy.build_player_pool(games)
       if not pool:
         return
-      nfl_fantasy.attach_sim_data(pool, light['season'], light['week'])
       nfl_fantasy.attach_combined(pool, _nfl_implied_points_by_team(games))
       _snapshot_nfl_projections(pool, games, light['season'], light['week'], force=True)
   except Exception:
@@ -12136,8 +11673,7 @@ def _snapshot_nfl_projections_job():
 def _simulate_nba_slate():
     """Daily background job: runs nba_game_simulator.simulate_slate() for
     today's NBA slate and persists results to NbaSimResult/NbaSimGame —
-    NBA counterpart to _simulate_nfl_week(), same "can't run on a page
-    request" reasoning (see NbaSimResult's class docstring, app.py). An
+    can't run on a page request (minutes, not seconds) — same reasoning (see NbaSimResult's class docstring, app.py). An
     off-season date or a date with no NBA games naturally produces zero
     games from nba_api and this is a no-op, same graceful-empty-case
     handling as every other self-heal job here."""
@@ -12301,19 +11837,8 @@ def _start_cache_warmer():
                       hour=7, minute=22,
                       timezone=ZoneInfo('America/New_York'),
                       id='mlb_news_ingest')
-    # NFL game-outcome simulation — 7:30 am ET daily, after the stats
-    # self-heal block (needs a caught-up warehouse for usage shares) and
-    # news ingestion above. Slow (minutes, not seconds — see NflSimResult's
-    # class docstring) by design: this is exactly why it's a daily batch
-    # job writing to a table instead of something /nfl/simulations computes
-    # live.
-    scheduler.add_job(loader_state.job('NFL week sim rerun')(_simulate_nfl_week), 'cron',
-                      hour=7, minute=30,
-                      timezone=ZoneInfo('America/New_York'),
-                      id='nfl_simulate_week')
-    # NBA game-outcome simulation — 7:45 am ET daily, same reasoning/
-    # placement as the NFL job above (after stats self-heal + news
-    # ingestion, before the cheap pace pre-warm below).
+    # NBA game-outcome simulation — 7:45 am ET daily, after stats
+    # self-heal + news ingestion, before the cheap pace pre-warm below.
     scheduler.add_job(loader_state.job('NBA slate sim rerun')(_simulate_nba_slate), 'cron',
                       hour=7, minute=45,
                       timezone=ZoneInfo('America/New_York'),

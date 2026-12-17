@@ -3298,31 +3298,12 @@ a.whisper-game:hover { color:var(--text); border-color:var(--border-strong); }
 .lab-game.on .lab-check .lbl-in { display: inline; }
 .lab-game.on .lab-check .lbl-out { display: none; }
 .lab-game-row { display: flex; justify-content: space-between; font-weight: 800; font-size: 0.95rem; }
-.lab-wp { display: flex; height: 4px; border-radius: 2px; overflow: hidden; background: var(--border); }
-.lab-wp span { background: var(--border-strong); }
-.lab-wp .h { flex: 1; background: var(--orange); }
 .lab-open { width: 100%; height: 30px; padding: 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: transparent; color: var(--silver); font: inherit; font-size: 0.7rem; font-weight: 700; box-shadow: none; cursor: pointer; display: flex; align-items: center; justify-content: center; }
 .lab-open:hover { transform: none; color: var(--text); }
-.lab-open.none { color: var(--text-muted); cursor: default; }
-.lab-game.open .lab-open { background: var(--border); }
-.lab-sim { margin: 0 22px 16px; padding: 16px 18px; background: var(--bg-input); border-radius: var(--radius); }
-.lab-sim:not([hidden]) { display: flex; flex-wrap: wrap; gap: 24px; }
-.lab-sim-main { flex: 1 1 240px; display: flex; flex-direction: column; gap: 8px; }
-.lab-sim-score { display: flex; align-items: baseline; gap: 14px; }
-.lab-sim-score .abbr { font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 1.9rem; }
-.lab-sim-score .mono { font-size: 1.4rem; }
 .lab-q { border-collapse: collapse; font-size: 0.75rem; color: var(--silver); }
 .lab-q th, .lab-q td { padding: 3px 8px; text-align: center; font-weight: 400; }
 .lab-q th[scope=row], .lab-q thead th:first-child { text-align: left; padding-left: 0; color: var(--text); }
 .lab-q thead th { color: var(--text-muted); }
-.lab-sim-side { flex: 1 1 220px; display: flex; flex-direction: column; gap: 6px; }
-.lab-sim-pl { display: grid; grid-template-columns: 30px minmax(0,1fr) 40px; gap: 8px; align-items: center; font-size: 0.82rem; }
-.lab-sim-pl .pos { font-size: 0.62rem; font-weight: 800; color: var(--text-muted); }
-.lab-sim-pl .nm { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.lab-sim-pl .nm > span:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lab-sim-pl .trk { flex: 1; min-width: 20px; height: 4px; border-radius: 2px; background: var(--border); display: flex; }
-.lab-sim-pl .trk i { border-radius: 2px; background: var(--orange); }
-.lab-sim-pl .mono { text-align: right; }
 .lab-settings { margin: 0 22px; border-top: 1px solid var(--border); padding: 12px 0; }
 .lab-settings summary { cursor: pointer; font-weight: 800; font-size: 0.85rem; }
 .lab-settings-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
@@ -3337,9 +3318,6 @@ a.whisper-game:hover { color:var(--text); border-color:var(--border-strong); }
 .lab-pos button:hover { transform: none; color: var(--text); }
 .lab-pos button.on { background: var(--border); border-color: var(--border-strong); color: var(--text); }
 .lab-tools .gy-field { height: 34px; font-size: 0.75rem; font-weight: 700; }
-.lab-out { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 22px; background: var(--loss-bg); border-bottom: 1px solid var(--loss-border); font-size: 0.82rem; line-height: 1.45; }
-.lab-out > span:nth-child(2) { flex: 1 1 360px; }
-.lab-out .gy-btn { height: 34px; color: var(--loss); border-color: var(--loss-border); }
 .lab-table { min-width: 900px; }
 .lab-table td, .lab-table tbody th { padding: 8px; }
 .lab-table tr.locked { background: var(--nav-active-bg); }
@@ -3353,9 +3331,8 @@ a.whisper-game:hover { color:var(--text); border-color:var(--border-strong); }
 .lab-table .curve-h span { font-weight: 400; letter-spacing: 0; text-transform: none; }
 .lab-table td.curve svg { display: block; width: 210px; height: 30px; }
 .lab-table td.curve .g { stroke: var(--border); vector-effect: non-scaling-stroke; }
-.lab-table td.curve polygon { fill: var(--muted-2); fill-opacity: 0.35; stroke: var(--muted-2); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
-.lab-table td.curve polygon.in { fill: var(--orange); stroke: var(--orange); }
-.lab-table td.curve polygon.out { fill: var(--loss); stroke: var(--loss); }
+.lab-table td.curve .rng { fill: var(--muted-2); fill-opacity: 0.35; }
+.lab-table td.curve .rng.in { fill: var(--orange); fill-opacity: 0.45; }
 .lab-table td.curve .m { stroke: var(--text); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .lab-vk { display: block; font-size: 0.62rem; color: var(--text-muted); }
 .lab-lb { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-muted); box-shadow: none; cursor: pointer; vertical-align: middle; }
@@ -3396,12 +3373,6 @@ a.whisper-game:hover { color:var(--text); border-color:var(--border-strong); }
 #lab-search { min-width: 0; width: 150px; }
 .lab-build-foot { display: flex; justify-content: space-between; padding: 10px 18px; border-top: 1px solid var(--border); font-size: 0.75rem; color: var(--text-muted); }
 .lab-build-empty { padding: 16px 18px; }
-.lab-stacks { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
-.lab-stacks .set-mini { gap: 8px; }
-.lab-stack-names { font-weight: 800; font-size: 0.95rem; }
-.lab-stack-stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; }
-.lab-stack-stats > div { display: flex; flex-direction: column; }
-.lab-stack-stats .mono { font-size: 0.9rem !important; }
 .lab-pm { display: flex; flex-wrap: wrap; gap: 20px; }
 .lab-pm-bars { flex: 2 1 380px; display: flex; flex-direction: column; gap: 12px; }
 .lab-pm-row { display: grid; grid-template-columns: 100px minmax(0,1fr) 56px 76px; gap: 12px; align-items: center; font-size: 0.88rem; }
@@ -3414,13 +3385,11 @@ a.whisper-game:hover { color:var(--text); border-color:var(--border-strong); }
 .lab-zeros li { display: flex; justify-content: space-between; }
 .lab-zeros .small { margin: 10px 0 0; color: var(--silver); }
 @media (max-width: 700px) {
-    .lab-head, .lab-games, .lab-foot, .lab-out, .lab-table-foot { padding-left: 16px; padding-right: 16px; }
-    .lab-sim, .lab-settings { margin-left: 16px; margin-right: 16px; }
+    .lab-head, .lab-games, .lab-foot, .lab-table-foot { padding-left: 16px; padding-right: 16px; }
     .lab-games { grid-template-columns: repeat(2, minmax(0,1fr)); }
     .lab-pm-row { grid-template-columns: 84px minmax(0,1fr) 48px; }
     .lab-pm-row .small { display: none; }
 }
-.lab-stacks .set-mini > .mono.small { font-size: 0.75rem; color: var(--text-muted); }
 
 /* ── The Ouija Board (/stats/matchups) ───────────────────────────────────
    Mobile-first: every card stacks; at 900px the game card goes to the

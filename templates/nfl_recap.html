@@ -37,10 +37,8 @@
 .recap-kpi-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 1.25rem; font-weight: 700; color: var(--text); line-height: 1.15; }
 .recap-kpi-sub { color: var(--text-muted); font-size: 0.74rem; font-family: var(--font-mono); }
 
-/* ── Lineup tabs — Recommended/Best possible/Sim Median/Sim Ceiling used
-   to render as four full tables side by side (a cramped 2x2 grid that
-   forced horizontal scrolling in every cell); now one panel shows at a
-   time, switched via static/main.js:switchRecapTab. ── */
+/* ── Lineup tabs — Recommended/Best possible, one panel at a time,
+   switched via static/main.js:switchRecapTab. ── */
 .recap-tabs { display: flex; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; margin: 10px 10px 0; }
 .recap-tab {
     flex: 1; padding: 8px 6px; font-size: 0.72rem; font-weight: 700;
@@ -107,11 +105,11 @@
         <div class="recap-kpi-card{% if best_capture is not none and o.avg_capture_rate == best_capture %} recap-kpi-best{% endif %}">
             <span class="recap-kpi-label">{{ o.label }}</span>
             <span class="recap-kpi-value">{{ (o.avg_capture_rate ~ '%') if o.avg_capture_rate is not none else '—' }}</span>
-            <span class="recap-kpi-sub">{{ o.weeks_won }} / {{ recap_summary.weeks_scored }} weeks won</span>
+            <span class="recap-kpi-sub">{{ recap_summary.weeks_scored }} week{{ 's' if recap_summary.weeks_scored != 1 }}</span>
         </div>
         {% endfor %}
     </div>
-    <p class="recap-summary-note">Capture rate = that objective's real score ÷ that week's true best-possible score, averaged across {{ recap_summary.weeks_scored }} scored week{{ 's' if recap_summary.weeks_scored != 1 }}. Weeks won = how many weeks that objective beat the other two on real results (ties count for every tied objective). Sim Median/Sim Ceiling come from the game simulator — see "How is this calculated?" below for a fidelity caveat on how closely those match a true same-cutoff prediction.</p>
+    <p class="recap-summary-note">Capture rate = that objective's real score ÷ that week's true best-possible score, averaged across {{ recap_summary.weeks_scored }} scored week{{ 's' if recap_summary.weeks_scored != 1 }}.</p>
 </div>
 {% endif %}
 
@@ -151,7 +149,7 @@
     </div>
     {% if w.is_feasible %}
     <div class="recap-kpi-row recap-kpi-row-4">
-        {% for key, label in [('recommended', 'Projection'), ('sim_median', 'Sim Median'), ('sim_ceiling', 'Sim Ceiling')] %}
+        {% for key, label in [('recommended', 'Projection')] %}
         <div class="recap-kpi-card">
             <span class="recap-kpi-label">{{ label }}</span>
             <span class="recap-kpi-value">{{ w[key].total_actual }}</span>
@@ -171,16 +169,12 @@
     {% else %}
     {% set hindsight_ids = w.best_possible.lineup | map(attribute='id') | list %}
     {% set rec_ids = w.recommended.lineup | map(attribute='id') | list %}
-    {% set med_ids = w.sim_median.lineup | map(attribute='id') | list %}
-    {% set ceil_ids = w.sim_ceiling.lineup | map(attribute='id') | list %}
     <details class="lineup-details">
         <summary class="lineup-summary">Show picks</summary>
         <div class="recap-subtables-wrap">
             <div class="recap-tabs" role="tablist" aria-label="Lineup">
                 <button type="button" class="recap-tab active" data-recap-tab="rec">Recommended</button>
                 <button type="button" class="recap-tab" data-recap-tab="best">Best possible</button>
-                <button type="button" class="recap-tab" data-recap-tab="med">Sim Median</button>
-                <button type="button" class="recap-tab" data-recap-tab="ceil">Sim Ceiling</button>
             </div>
             <div class="recap-panel" data-recap-panel="rec">
                 <h3>Recommended (pre-game)</h3>
@@ -189,14 +183,6 @@
             <div class="recap-panel" data-recap-panel="best" hidden>
                 <h3>Best possible (hindsight)</h3>
                 {{ picks_table(w.best_possible.lineup) }}
-            </div>
-            <div class="recap-panel" data-recap-panel="med" hidden>
-                <h3>Sim Median (pre-game)</h3>
-                {{ picks_table(w.sim_median.lineup, hindsight_ids=hindsight_ids) }}
-            </div>
-            <div class="recap-panel" data-recap-panel="ceil" hidden>
-                <h3>Sim Ceiling (pre-game)</h3>
-                {{ picks_table(w.sim_ceiling.lineup, hindsight_ids=hindsight_ids) }}
             </div>
         </div>
         {% if w.top_players_by_position %}
@@ -223,7 +209,7 @@
                     <thead><tr><th>Rank</th><th>Player</th><th>Team</th><th>Actual</th><th>Picked by</th></tr></thead>
                     <tbody>
                     {% for p in players %}
-                    {% set is_hit = (p.id in rec_ids) or (p.id in med_ids) or (p.id in ceil_ids) %}
+                    {% set is_hit = p.id in rec_ids %}
                     <tr{% if is_hit %} class="recap-top-hit"{% endif %} title="vs. {{ p.opponent }}">
                         <td class="recap-rank">#{{ loop.index }}</td>
                         <td>{{ p.name }}</td>
@@ -231,8 +217,6 @@
                         <td>{{ p.actual }}</td>
                         <td>
                             <span class="recap-picked-badge{% if p.id in rec_ids %} recap-picked-active{% endif %}">Rec</span>
-                            <span class="recap-picked-badge{% if p.id in med_ids %} recap-picked-active{% endif %}">Med</span>
-                            <span class="recap-picked-badge{% if p.id in ceil_ids %} recap-picked-active{% endif %}">Ceil</span>
                         </td>
                     </tr>
                     {% endfor %}
@@ -246,53 +230,24 @@
             </div>
         </div>
         {% endif %}
-        {% if w.lineup_percentiles %}
-        <div style="padding: 10px; border-top: 1px solid var(--border);">
-            <h3 style="font-size: 0.68rem; letter-spacing: 0.5px; color: var(--text-muted); margin-bottom: 6px;">Percentile vs. 150 alternative pre-game lineups</h3>
-            <p style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 8px;">Each of the 150 is the ILP-optimal lineup under its own random blend of this week's real projection/Sim Median/Sim Ceiling signals — not random guesses, each individually defensible — then scored by what actually happened, same as our own picks. Shows whether a miss was "we built a bad lineup" or "this was a genuinely hard week to predict" (real scores often cluster tightly when the three signals agree on who the best players were, same as this week's actual spread below).</p>
-            <table class="table">
-                <thead><tr><th>Objective</th><th>Actual</th><th>Beat</th><th>Percentile</th></tr></thead>
-                <tbody>
-                {% for key, label in [('recommended', 'Projection'), ('sim_median', 'Sim Median'), ('sim_ceiling', 'Sim Ceiling')] %}
-                {% set p = w.lineup_percentiles.get(key) %}
-                {% if p %}
-                <tr>
-                    <td>{{ label }}</td>
-                    <td>{{ w[key].total_actual }}</td>
-                    <td>{{ p.beat }} / {{ p.n }}</td>
-                    <td>{{ p.percentile }}%</td>
-                </tr>
-                {% endif %}
-                {% endfor %}
-                </tbody>
-            </table>
-            {% if w.comparison_distribution %}
-            <p class="recap-summary-note">150-lineup real-score range: {{ w.comparison_distribution.min }} (min) – {{ w.comparison_distribution.p25 }} (p25) – {{ w.comparison_distribution.median }} (median) – {{ w.comparison_distribution.p75 }} (p75) – {{ w.comparison_distribution.max }} (max).</p>
-            {% endif %}
-        </div>
-        {% endif %}
     </details>
     {% endif %}
 </div>
 {% endfor %}
 
 <p class="dfs-note">
-    All four lineups are built under that week's own salaries using the same engine described below — "Recommended",
-    "Sim Median", and "Sim Ceiling" are exactly what the tool would have suggested before kickoff under each of
-    /nfl/lineup's three optimizer objectives, from data available at the time; "Best possible" is true hindsight, the
-    ceiling every prediction is measured against. Sim Median/Sim Ceiling reuse whatever the game simulator's daily
-    background run last computed before that week rolled over — very close to pre-game, but not quite as strictly
-    leakage-gated as Recommended's own before-kickoff cutoff; a week the simulator never got to run for falls back to
-    matching Recommended exactly. Roster and position always come from each team's CURRENT roster, not a historical
+    Both lineups are built under that week's own salaries using the same engine described below — "Recommended" is
+    exactly what the tool would have suggested before kickoff, from data available at the time; "Best possible" is
+    true hindsight, the ceiling every prediction is measured against. Roster and position always come from each team's CURRENT roster, not a historical
     snapshot, since no historical roster lookback exists in this app's data sources — a player since traded or cut
     can't appear here even if they actually played that week, and a since-signed player can appear even if they
     weren't on the roster yet. Injury-status tracking only started recently, so older weeks rarely exclude anyone as
-    confirmed-out. A ✓ next to a player in Recommended/Sim Median/Sim Ceiling means they also appear in that same
+    confirmed-out. A ✓ next to a player in Recommended means they also appear in that same
     week's Best Possible lineup — a real hindsight-correct pick, not just a plausible one. The "Top by actual points,
     per position" tables rank every player in that week's pool (not just the 9 in any one lineup) by what they
     actually scored, split by position rather than one combined list — QBs score highest on average but a lineup only
-    ever rosters one, so a flat ranking would be mostly QBs and say little about the RB/WR/TE/DST picks. Badges show
-    which of our three lineups (if any) picked each player — useful for seeing not just whether a player made a
+    ever rosters one, so a flat ranking would be mostly QBs and say little about the RB/WR/TE/DST picks. The badge shows
+    whether our lineup picked each player — useful for seeing not just whether a player made a
     lineup, but how far off the real positional ceiling they were.
 </p>
 

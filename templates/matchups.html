@@ -24,7 +24,7 @@
         <span class="ob-crumbs"><a href="{{ url_for('stats_page', sport='NFL') }}" class="ob-back">← The Almanac</a><a href="{{ url_for('matchups_record_page') }}" class="ob-back">How these reads have done →</a></span>
         <span class="hub-kicker">{{ board.day_title }} · NFL week {{ board.week }} · {{ board.games | length }} game{{ 's' if board.games | length != 1 }}{% if board.span %} · {{ board.span }}{% endif %}</span>
         <h1 class="hub-title">The Matchup Board</h1>
-        <p class="ob-lede">Every game read three ways against the market spread: your betting model, the game simulator, and each team's point differential. When all three point the same way, that's a matchup worth a look.</p>
+        <p class="ob-lede">Every game read two ways against the market spread: your betting model and each team's point differential. When both point the same way, that's a matchup worth a look.</p>
     </div>
     <nav class="gy-seg ob-days" aria-label="Day">
         {% for d in board.days %}
@@ -37,14 +37,11 @@
 <div class="card ob-empty"><div class="gy-h2 sm">Dead quiet.</div><p class="small">No NFL games on this day.</p></div>
 {% else %}
 
-{% if board.sims_missing %}
-<p class="ob-note">{{ board.sims_missing }} of {{ board.games | length }} games have no simulation yet (the sim job runs daily). Those games are read on the model and point differential only, so they can lean but never reach Target.</p>
-{% endif %}
 
 <div class="ob-top">
     <section class="card ob-targets" aria-labelledby="tgt-h">
         <div class="gy-h2-row">
-            <h2 id="tgt-h" class="gy-h2 sm">Where all three agree</h2>
+            <h2 id="tgt-h" class="gy-h2 sm">Where both agree</h2>
             <span class="small">Ranked by average edge vs the spread</span>
         </div>
         {% if board.targets %}
@@ -58,7 +55,7 @@
             {% endfor %}
         </div>
         {% else %}
-        <p class="small">Nothing today where the model, sim and point differential all agree by 3+ points.</p>
+        <p class="small">Nothing today where the model and point differential both agree by 3+ points.</p>
         {% endif %}
     </section>
     <div class="ob-side">
@@ -73,7 +70,7 @@
         {% if board.leaning %}
         <div class="ob-care">
             <span class="ob-k ob-gold">Read with care</span>
-            <p><strong>{{ board.dogs }} of {{ board.leaning }} edges point at the underdog.</strong> None of these three signals has a proven record against the NFL spread, so rank these games against each other rather than betting all of them. Your actual picks stay on the game pages.</p>
+            <p><strong>{{ board.dogs }} of {{ board.leaning }} edges point at the underdog.</strong> Neither signal has a proven record against the NFL spread, so rank these games against each other rather than betting all of them. Your actual picks stay on the game pages.</p>
         </div>
         {% endif %}
     </div>
@@ -105,7 +102,7 @@
 </div>
 
 <p class="ob-legend small"><span class="ob-legend-text">Each bar starts at the <strong>market spread</strong> and points to the side that signal says is underpriced. Longer means a bigger gap.</span>
-    <span><i class="ob-sw model"></i>Model</span><span><i class="ob-sw sim"></i>Simulator</span><span><i class="ob-sw form"></i>Point diff</span></p>
+    <span><i class="ob-sw model"></i>Model</span><span><i class="ob-sw form"></i>Point diff</span></p>
 
 {% set vrank = {'TARGET': 0, 'LEAN': 1, 'WATCH': 2, 'STAY AWAY': 3} %}
 <section class="ob-board" aria-label="Games" id="ob-board">
@@ -124,7 +121,7 @@
                     <span>{{ t.record }} <span class="muted">· {{ t.split }}</span></span>
                     <span class="small">{% if t.diff_pg is not none %}<span class="mono" style="color:{{ 'var(--win)' if t.diff_pg >= 0 else 'var(--loss)' }};">{{ '+' if t.diff_pg >= 0 }}{{ t.diff_pg }}</span> pts/game{% else %}pt diff unavailable{% endif %}</span>
                 </span>
-                <span class="ob-team-r"><span class="mono">{{ t.line }}</span>{% if t.sim is not none %}<span class="small">sim <span class="mono">{{ t.sim }}</span></span>{% endif %}</span>
+                <span class="ob-team-r"><span class="mono">{{ t.line }}</span>{% if t.proj is not none %}<span class="small">DK <span class="mono">{{ '%g' | format(t.proj) }}</span></span>{% endif %}</span>
             </div>
             {% endfor %}
         </div>
@@ -133,7 +130,6 @@
             {% if g.verdict %}
             <div class="ob-k ob-sig-head"><span>← {{ g.away }} value</span><span class="ob-mkt">{{ 'Closing' if g.line_source == 'kickoff' else 'Market' }} {{ g.mkt_label }}</span><span>{{ g.home }} value →</span></div>
             {{ edge_bar('Model', g.edges.model, 'model') }}
-            {{ edge_bar('Simulator', g.edges.sim, 'sim') }}
             {{ edge_bar('Point diff', g.edges.form, 'form') }}
             {% else %}
             <p class="small">{{ g.why }}</p>
@@ -141,7 +137,6 @@
             <div class="ob-wp small">
                 {% if g.wp.market is not none %}<span>Win %: market <span class="mono">{{ g.wp.market }}%</span></span>{% endif %}
                 {% if g.wp.model is not none %}<span>model <span class="mono">{{ g.wp.model }}%</span></span>{% endif %}
-                {% if g.wp.sim is not none %}<span>sim <span class="mono">{{ g.wp.sim }}%</span></span>{% endif %}
                 <span class="muted">({{ g.home }})</span>
             </div>
         </div>
@@ -150,9 +145,9 @@
             {% if g.verdict %}
             <span class="ob-badge">{{ g.verdict }}</span>
             <span class="ob-side-label">{% if g.verdict == 'STAY AWAY' %}No side{% elif g.verdict == 'WATCH' %}{{ g.side_label }}?{% else %}{{ g.side_label }}{% endif %}</span>
-            <span class="small"><span class="ob-dots">{{ '●' * g.agree }}{{ '○' * (3 - g.agree) }}</span> {{ g.agree }} of {{ g.n_signals }} agree{% if g.oppose %} · {{ g.oppose }} against{% endif %} · {{ '%.1f' % (g.comp | abs) }} pts</span>
+            <span class="small"><span class="ob-dots">{{ '●' * g.agree }}{{ '○' * (2 - g.agree) }}</span> {{ g.agree }} of {{ g.n_signals }} agree{% if g.oppose %} · {{ g.oppose }} against{% endif %} · {{ '%.1f' % (g.comp | abs) }} pts</span>
             {% endif %}
-            {% if g.sim_score %}<span class="small">Sim <span class="mono ob-strong">{{ g.sim_score }}</span> · total <span class="mono ob-strong">{{ g.total }}</span> {% if g.env in ('SHOOTOUT', 'GRINDER') %}<span class="ob-env {{ g.env | lower }}">{{ g.env }}</span>{% endif %}</span>{% endif %}
+            {% if g.proj_score %}<span class="small">DraftKings <span class="mono ob-strong">{{ g.proj_score }}</span> · total <span class="mono ob-strong">{{ '%g' | format(g.total) }}</span> {% if g.env in ('SHOOTOUT', 'GRINDER') %}<span class="ob-env {{ g.env | lower }}">{{ g.env }}</span>{% endif %}</span>{% endif %}
             <button type="button" class="gy-btn ob-toggle" aria-expanded="false" aria-controls="{{ g.id }}-more">Matchup details ▾</button>
         </div>
     </div>
@@ -173,14 +168,14 @@
         <div class="ob-sides">
             {% for sd in g.sides %}
             <div class="ob-sideblock">
-                <div class="ob-k ob-sideblock-h"><span>{{ sd.team }} players · sim points</span><span class="mono">floor · median · ceiling</span></div>
+                <div class="ob-k ob-sideblock-h"><span>{{ sd.team }} players · projected points</span><span class="mono">floor · proj · ceiling</span></div>
                 {% for p in sd.players %}
                 {% set lo = [0, [100, (p.floor + 5) / 50 * 100] | min] | max %}
                 {% set hi = [0, [100, (p.ceil + 5) / 50 * 100] | min] | max %}
                 {% set md = [0, [100, (p.med + 5) / 50 * 100] | min] | max %}
-                <div class="ob-prow{{ ' out' if p.out }}">
+                <div class="ob-prow">
                     <span class="ob-ppos">{{ p.pos }}</span>
-                    <span class="ob-pname">{{ p.name }}{% if p.out %} <span class="ob-flag out">OUT?</span>{% endif %}{% if p.boom %} <span class="ob-flag boom">CEILING 25+</span>{% endif %}{% if not p.has_sim %} <span class="ob-flag">NO SIM</span>{% endif %} {{ mg(p) }}{% if p.comb is not none %} <span class="ob-proj mono" title="Combined projection, likely {{ p.comb_floor }}–{{ p.comb_ceil }}{% if p.comb_market %}, uses the {{ p.implied }}-pt team total{% endif %}">proj {{ p.comb }}{% if p.comb_market %}◆{% endif %}</span>{% endif %}</span>
+                    <span class="ob-pname">{{ p.name }}{% if p.boom %} <span class="ob-flag boom">CEILING 25+</span>{% endif %} {{ mg(p) }}{% if p.comb_market %} <span class="ob-proj mono" title="Uses the {{ p.implied }}-pt team total">◆</span>{% endif %}</span>
                     <span class="ob-range" aria-hidden="true"><i style="left:{{ lo }}%;width:{{ [1, hi - lo] | max }}%;"></i><b style="left:{{ md }}%;"></b></span>
                     <span class="mono ob-r">{{ p.med }}</span>
                     <span class="mono ob-r muted">{{ p.ceil }}</span>
@@ -264,7 +259,7 @@
 <section class="card ob-panel" aria-labelledby="pod-h">
     <div class="gy-h2-row">
         <h2 id="pod-h" class="gy-h2 sm">Players of the day</h2>
-        <span class="small">Highest simulated medians on this slate · likely-out players excluded</span>
+        <span class="small">Highest projections on this slate</span>
     </div>
     <div class="ob-pod">
         {% for col in board.pod if col.rows %}
@@ -281,13 +276,6 @@
         {% endfor %}
     </div>
     <div class="ob-spots">
-        {% if board.outs %}
-        <div class="ob-spotlist wall">
-            <div class="ob-k ob-loss">The sim says they're not playing</div>
-            {% for o in board.outs %}<div class="ob-outrow"><span><strong>{{ o.name }}</strong> <span class="muted">{{ o.team }} {{ o.pos }}</span></span><span class="mono muted">{{ o.proj }} proj → {{ o.med }} sim</span></div>{% endfor %}
-            <p class="small">Projected for real volume, but the simulator (which reads the current depth chart) barely plays them. Check the injury report before trusting the projection.</p>
-        </div>
-        {% endif %}
         {% if board.rushers %}
         <div class="ob-spotlist">
             <div class="ob-k ob-violet">Pass rushers playing today</div>
@@ -302,7 +290,7 @@
 <section class="card ob-panel" aria-labelledby="env-h">
     <div class="gy-h2-row">
         <h2 id="env-h" class="gy-h2 sm">Shootouts &amp; grinders</h2>
-        <span class="small">Simulated combined points · where to stack in fantasy</span>
+        <span class="small">DraftKings totals · where to stack in fantasy</span>
     </div>
     {% for e in board.envs %}
     <div class="ob-env-row">

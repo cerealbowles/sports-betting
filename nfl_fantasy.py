@@ -42,7 +42,7 @@ each) are also captured — see compute_fantasy_points() — added once the
 same rules panel cross-check showed they'd been omitted even though the
 underlying yardage was already on hand.
 """
-import random
+import math
 from collections import defaultdict
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -394,13 +394,7 @@ def rolling_stddev(points_history, window=ROLLING_WINDOW):
 
     This is a WEEK-TO-WEEK consistency measure from the player's own
     history — a low number means their recent fantasy output clusters
-    tightly, a high number means boom/bust. It's a different thing from
-    the per-game simulated spread attach_sim_data() exposes (sim_min/
-    sim_median/sim_ceiling): that's "how uncertain is THIS week's single
-    outcome, given this matchup," shared across every player in a
-    position bucket via that bucket's backtested MAE; this is "has this
-    SPECIFIC player's real output actually been steady or spiky," which
-    the simulator has no equivalent of."""
+    tightly, a high number means boom/bust."""
     sample = points_history[:window]
     if len(sample) < 2:
         return None
@@ -413,7 +407,7 @@ def rolling_stddev(points_history, window=ROLLING_WINDOW):
 # to produce 'risk_adjusted' — a consistency-favoring alternative to raw
 # projection for optimize_lineup(objective='risk_adjusted'). Originally
 # shipped as a single flat 0.35 guess; backtested 2026-10-15 the same way
-# PROJECTION_FIT/SIM_MEDIAN_PERCENTILE_OVERRIDE were (grid-search k on
+# PROJECTION_FIT was (grid-search k on
 # TRAIN = 2024-2025 player-game rows, confirm the gain holds on the 2026
 # HOLDOUT the fit never saw — nfl_model_challengers.py's own methodology).
 # Result: a flat 0.35 was wrong for 2 of 3 buckets.
@@ -488,260 +482,45 @@ def project_points(bucket, points_history, opponent_grade, recent_volume_pg=None
     return max(0.0, round(proj, 2))
 
 
-# ── Monte Carlo outcome simulation (independent per player) ────────────
+# ── Floor / point / ceiling ─────────────────────────────────────────────
 #
-# project_points() above gives one number — the expected value. This
-# section answers a different question: what does the realistic SPREAD
-# around that number look like for a single game? Each draw samples a
-# Gaussian centered on the player's own projection, with spread taken
-# from that bucket's own backtested MAE (PROJECTION_FIT_QUALITY — the
-# same number the methodology panel already shows as "how far off the
-# fitted model typically lands") converted to a standard deviation via
-# the standard mean-absolute-deviation/sigma relationship for a normal
-# distribution: MAD = sigma * sqrt(2/pi). Deliberately NOT a second,
-# separately-tuned volatility knob — reusing the one number this app has
-# already validated keeps simulated spread honest instead of invented.
-#
-# Independent per player: this does NOT model game-script correlation
-# (a QB's big passing day pulling his WR1's outcome up with him, or a
-# defensive-TD game depressing the opposing offense). Two teammates'
-# simulated draws are statistically unrelated here even though their
-# real outcomes obviously aren't — treat these as "how volatile is THIS
-# player's own game," not as a way to evaluate whether a stacked lineup's
-# combined outcomes are correlated. Fixing that needs simulating the
-# game's shared script first and deriving player outcomes from it, which
-# is a separate, bigger piece of work than this.
-_MAE_TO_SIGMA = (3.14159265358979 / 2) ** 0.5  # sqrt(pi/2) ≈ 1.2533, MAD -> Gaussian sigma
+# Each player's range is the combined projection's (attach_combined): the
+# P10/P90 of how past projections actually missed, 76-84% coverage out of
+# sample. DST has no combined band, so it gets a normal range from its own
+# week-to-week spread. These replaced the drive-by-drive game simulator,
+# retired 2026-12-17: its player medians missed by more than ESPN's
+# projection (5.9 vs 5.15 pts, 2026 weeks 9-14) and its lineup results had
+# been re-run after games were played.
+_P10_Z = 1.2816
 
 
-def simulate_player_points(bucket, projection, n=10, rng=None):
-    """Draws `n` independent Monte Carlo outcomes for one player/DST's next
-    game, centered on `projection` (project_points()'s own point estimate)
-    with spread from `bucket`'s backtested MAE. Points can't go negative in
-    FanDuel's own scoring (see compute_fantasy_points' max(0.0, ...) floor
-    on the real formula), so draws are clamped the same way. `rng`: an
-    optional random.Random for reproducible draws (e.g. tests); defaults to
-    the stdlib `random` module's own functions."""
-    sigma = PROJECTION_FIT_QUALITY[bucket]['mae'] * _MAE_TO_SIGMA
-    gauss = rng.gauss if rng is not None else random.gauss
-    return [max(0.0, round(gauss(projection, sigma), 2)) for _ in range(n)]
-
-
-def simulate_pool(pool, n=10, rng=None):
-    """Mutates every entry of an already-built, already-projected `pool`
-    (see build_player_pool()) in place, adding 'sim' (the n raw draws),
-    and 'sim_min'/'sim_median'/'sim_max' summarizing them. Named min/
-    median/max rather than floor/ceiling percentiles on purpose — with
-    n=10 draws, claiming a specific percentile (p10/p90) would overstate
-    the precision 10 samples actually support."""
+def attach_ranges(pool):
+    """Sets 'point', 'floor' and 'ceiling' on every pool entry. Call after
+    attach_combined()."""
     for p in pool:
-        bucket = 'DST' if p['position'] == 'DST' else ROSTER_BUCKET[p['position']]
-        draws = simulate_player_points(bucket, p['projection'], n=n, rng=rng)
-        ranked = sorted(draws)
-        p['sim'] = draws
-        p['sim_min'] = ranked[0]
-        p['sim_median'] = ranked[len(ranked) // 2]
-        p['sim_max'] = ranked[-1]
+        if p.get('combined') is not None:
+            p['point'], p['floor'], p['ceiling'] = p['combined'], p['comb_floor'], p['comb_ceiling']
+        else:
+            sd = p.get('stddev') or 0.0
+            p['point'] = round(p['projection'], 1)
+            p['floor'] = round(max(0.0, p['projection'] - _P10_Z * sd), 1)
+            p['ceiling'] = round(p['projection'] + _P10_Z * sd, 1)
     return pool
 
 
-# ── Game-simulator-informed objectives ──────────────────────────────────
-#
-# nfl_game_simulator.py (a separate module) runs a validated, calibrated
-# Monte Carlo simulation (150 drive-by-drive draws/game, resampling real
-# historical plays rather than drawing from a distribution — see its own
-# module docstring) daily for the current week, persisted to the
-# NflSimResult table. Unlike simulate_pool()/simulate_player_points()
-# above (independent per-player Gaussian, zero callers anywhere in this
-# codebase as of this writing), the game simulator's draws ARE correlated
-# across teammates in the same simulated game — draw index i for a QB and
-# his WR1 come from the same simulated drive sequence, so a big passing
-# game and a big receiving game show up together the way they really do.
-# attach_sim_data()/evaluate_lineup_distribution() below are what make use
-# of that correlation for the lineup builder; nothing here duplicates or
-# replaces the independent-Gaussian functions above.
-SIM_CEILING_PERCENTILE = 0.80
-
-# Calibration of the sim's per-player spread (2026-11-02 backtest, weeks 7-8,
-# n=538 player-games): only 66% of real outcomes landed inside the raw
-# P10-P90, and the misses were lopsided — real duds below the floor far more
-# often than blowups above the ceiling (WR 27% below vs 11% above). Each
-# draw is stretched away from the median by (below, above) so P10/P90 hold
-# ~80% again (82-83% in sample). Provisional: fit on two weeks — refit from
-# /stats/matchups/record's band-coverage row as weeks accumulate.
-SIM_BAND_SCALE = {'QB': (1.2, 1.3), 'RB': (1.2, 1.15), 'TE': (1.5, 1.15), 'WR': (1.75, 1.15)}
-SIM_BAND_FIT_WEEKS = {2026: (7, 8)}  # weeks the stretch was fit on (in-sample on the record page)
-
-
-def calibrate_draws(draws, position, median=None):
-    """Sorted, calibrated copy of one player's sim draws (see SIM_BAND_SCALE).
-    The median is unchanged; nothing is pushed below min(0, raw minimum)."""
-    d = sorted(draws)
-    if not d:
-        return d
-    below, above = SIM_BAND_SCALE.get(position, (1.0, 1.0))
-    if below == above == 1.0:
-        return d
-    m = median if median is not None else d[len(d) // 2]
-    lo_bound = min(0.0, d[0])
-    return [max(lo_bound, m - below * (m - x)) if x < m else m + above * (x - m) for x in d]
-
-# Sim Median was found (2026-10-15 backtest, docs/nfl_game_simulator_
-# validation.md) to run systematically low vs. real outcomes at every
-# position even after fixing the two drive-loop bugs that caused it. Rather
-# than trust the literal 50th percentile of each player's 150 draws, fit
-# the percentile that actually minimizes MAE against real results, same
-# train/holdout discipline as nfl_model_challengers.py (fit on 2024, verify
-# on a 2025 holdout before trusting it — a bucket whose "improvement"
-# doesn't replicate gets left alone, not shipped). Only RB showed a real,
-# holdout-confirmed effect (p50 -> p39 MAE 5.45 -> 5.35 on the SAME 2025
-# games the fit never saw): RB fantasy-point distributions are skewed
-# enough that a lower percentile of the simulator's own draws tracks the
-# real typical outcome better than the literal median, even though it
-# makes the raw signed bias worse (MAE and bias can move in opposite
-# directions on a skewed distribution — minimizing one doesn't minimize
-# the other). QB's own best-fit percentile (0.53) didn't hold up on
-# holdout (correctly rejected); WR/TE's (0.49) was statistically identical
-# to 0.50 (no real effect to apply). Buckets not listed here use the plain
-# 50th percentile — this dict only overrides where a real, validated
-# effect was found.
-SIM_MEDIAN_PERCENTILE_OVERRIDE = {'RB': 0.39}
-
-
-def _sim_rows_by_player(season, week):
-    """{player_id: row} flattened from nfl_stats_db.get_sim_results_db()'s
-    {game_id: {team_id: [rows]}} shape, with 'game_id' added onto each row
-    (the one piece of context that shape only carries at the outer-dict
-    level). Shared by attach_sim_data()/evaluate_lineup_distribution()."""
-    by_player = {}
-    for game_id, teams in nfl_stats_db.get_sim_results_db(season, week).items():
-        for players in teams.values():
-            for row in players:
-                by_player[row['player_id']] = dict(row, game_id=game_id)
-    return by_player
-
-
-# (boom at/above, bust below) fantasy points per position — the Lab page's
-# boom/bust columns and the stack card's "both boom" figure.
-BOOM_BUST_THRESHOLDS = {'QB': (20, 5), 'RB': (20, 5), 'WR': (20, 5), 'TE': (15, 5), 'DST': (10, 2)}
-
-
-def attach_sim_data(pool, season, week):
-    """Mutates every entry of an already-built `pool` (see
-    build_player_pool()) in place, adding 'sim_median', 'sim_mean',
-    'sim_min', 'sim_max', 'sim_ceiling' (the SIM_CEILING_PERCENTILE-th
-    percentile of that player's own 150 stored draws — well-supported at
-    n=150, unlike simulate_pool()'s old n=10 Gaussian which deliberately
-    avoided naming a specific percentile) and 'game_id', sourced from
-    nfl_game_simulator.py's daily run via NflSimResult (the same table
-    /nfl/simulations already reads — no new DB code here).
-
-    A pool entry the simulator has no row for — a skill player or DST the
-    daily 7:30am ET job hasn't caught yet (a just-added game, a restart
-    before today's run) — gets its sim_median/sim_mean/sim_ceiling set
-    equal to its own 'projection' instead, and no 'game_id'. This fallback
-    is required, not cosmetic: optimize_lineup() sums a bare
-    `p[objective]` per pool entry, and DST is pinned to an exact roster
-    count, so it must stay selectable under every objective or the ILP
-    goes infeasible. Callers that display these values should treat a
-    missing 'game_id' as "this is a fallback, not a real simulated figure"
-    (see templates/nfl_lineup.html).
-
-    'sim_median' is the SIM_MEDIAN_PERCENTILE_OVERRIDE-th percentile of
-    that player's draws for positions in that dict (currently just RB —
-    see its own comment for why), the literal 50th for everyone else —
-    not necessarily the actual median despite the name, which stays
-    because every caller (optimize_lineup's objective name, the UI label)
-    already uses it and a rename would be pure churn for no behavior
-    change."""
-    by_player = _sim_rows_by_player(season, week)
-
-    for p in pool:
-        row = by_player.get(p['id'])
-        if row is None or not row.get('sim'):
-            p['sim_median'] = p['sim_mean'] = p['sim_ceiling'] = p['sim_floor'] = p['projection']
-            continue
-        draws = calibrate_draws(row['sim'], p['position'], row.get('sim_median'))
-        boom_at, bust_at = BOOM_BUST_THRESHOLDS.get(p['position'], (20, 5))
-        p['sim_floor'] = round(draws[int(round(0.10 * (len(draws) - 1)))], 2)
-        p['boom_pct'] = round(sum(1 for d in draws if d >= boom_at) / len(draws) * 100)
-        p['bust_pct'] = round(sum(1 for d in draws if d < bust_at) / len(draws) * 100)
-        ceil_idx = min(len(draws) - 1, int(round(SIM_CEILING_PERCENTILE * (len(draws) - 1))))
-        median_pct = SIM_MEDIAN_PERCENTILE_OVERRIDE.get(p['position'], 0.5)
-        median_idx = min(len(draws) - 1, int(round(median_pct * (len(draws) - 1))))
-        p['sim_median'] = round(draws[median_idx], 2) if median_pct != 0.5 else row['sim_median']
-        p['sim_mean'] = row['sim_mean']
-        p['sim_min'] = row['sim_min']
-        p['sim_max'] = row['sim_max']
-        p['sim_ceiling'] = round(draws[ceil_idx], 2)
-        p['game_id'] = row['game_id']
-    return pool
-
-
-def evaluate_lineup_distribution(lineup, season, week):
-    """lineup: optimize_lineup()'s own 'lineup' list (each entry needs 'id'
-    and 'projection' — meant to be called on the SAME pool entries
-    attach_sim_data() already touched, not a fresh lookup). Returns the
-    TRUE joint distribution of this specific lineup's combined fantasy
-    score, honoring the game simulator's within-game correlation (see
-    attach_sim_data()'s docstring) rather than summing each player's own
-    marginal sim_median/sim_ceiling independently, which would understate
-    a stacked QB+WR1 lineup's real combined ceiling.
-
-    Mechanism: every stored player carries 150 raw draws; draw index i for
-    every player in the SAME game_id is the same simulated game instance
-    (paired/correlated). Lineup entries are grouped by game_id, summed
-    elementwise within each game, then the resulting per-game totals are
-    summed elementwise across games — different games' outcomes are
-    treated as independent (no cross-game correlation exists in this
-    data). A lineup entry with no stored draws (DST, or a player the
-    simulator hasn't run for) contributes a constant equal to its own
-    'projection' to every draw, same convention as attach_sim_data().
-
-    Returns {'floor': p10, 'median', 'mean', 'ceiling': p90} of the
-    resulting lineup-total distribution, or None if nothing in the
-    lineup has real simulated draws (nothing to combine)."""
-    by_player = _sim_rows_by_player(season, week)
-    # A game's run count is its longest draw list (the QB's, who's credited
-    # every run). A shorter list is a pre-fix row holding only the runs the
-    # player touched the ball, so its index i isn't the same simulated game:
-    # it falls back to a constant like a player with no draws.
-    runs_by_game = defaultdict(int)
-    for row in by_player.values():
-        runs_by_game[row['game_id']] = max(runs_by_game[row['game_id']], len(row.get('sim') or []))
-
-    by_game = defaultdict(list)
-    constant = 0.0
-    for p in lineup:
-        row = by_player.get(p['id'])
-        mult = p.get('mult', 1.0)  # single-game MVP counts 1.5x
-        if row is None or not row.get('sim') or len(row['sim']) < runs_by_game[row['game_id']]:
-            constant += p['projection'] * mult
-            continue
-        by_game[row['game_id']].append([v * mult for v in row['sim']] if mult != 1.0 else row['sim'])
-
-    if not by_game:
-        return None
-
-    per_game_totals = []
-    for draw_lists in by_game.values():
-        n = min(len(d) for d in draw_lists)
-        per_game_totals.append([sum(d[i] for d in draw_lists) for i in range(n)])
-
-    n = min(len(t) for t in per_game_totals)
-    combined = sorted(constant + sum(t[i] for t in per_game_totals) for i in range(n))
-
-    def _pct(pct):
-        idx = min(len(combined) - 1, int(round(pct * (len(combined) - 1))))
-        return round(combined[idx], 2)
-
-    return {
-        'draws': combined,
-        'floor': _pct(0.10),
-        'median': _pct(0.50),
-        'mean': round(sum(combined) / len(combined), 2),
-        'ceiling': _pct(0.90),
-    }
+def lineup_range(lineup, target=None):
+    """{'floor', 'median', 'ceiling', 'p_target'} for a lineup's total score:
+    each player's floor-ceiling read as a normal P10-P90 and the players
+    treated as independent. Teammates aren't (a QB and his receivers rise
+    together), so a stacked lineup's real spread is somewhat wider."""
+    mult = lambda p: p.get('mult', 1.0)          # single-game MVP counts 1.5x
+    mid = sum(p['point'] * mult(p) for p in lineup)
+    sd = math.sqrt(sum(((p['ceiling'] - p['floor']) * mult(p) / (2 * _P10_Z)) ** 2 for p in lineup))
+    out = {'median': round(mid, 1), 'floor': round(mid - _P10_Z * sd, 1), 'ceiling': round(mid + _P10_Z * sd, 1)}
+    if target is not None:
+        out['p_target'] = (round(50 * (1 - math.erf((target - mid) / (sd * math.sqrt(2))))) if sd
+                           else (100 if mid >= target else 0))
+    return out
 
 
 # ── Synthetic salary ────────────────────────────────────────────────────
@@ -821,7 +600,7 @@ def assign_salaries(pool):
 
 
 def methodology_context(salary_cap=None, roster_requirements=None, stack_min=0, max_low_tier=None,
-                         sim_enabled=False, objective='projection'):
+                         objective='projection'):
     """Everything templates/_nfl_methodology.html needs to render its
     'How is this calculated?' panel straight from this module's actual
     constants — the template never hand-types a number, so it can't drift
@@ -835,12 +614,7 @@ def methodology_context(salary_cap=None, roster_requirements=None, stack_min=0, 
     (0 / None — what /nfl/recap always gets): stack_min because it's an
     optional tournament tactic, max_low_tier because a real backtest found
     it hurts actual outcomes at every setting that does anything — see
-    MAX_LOW_TIER_DEFAULT's comment above optimize_lineup().
-
-    `sim_enabled` (default False — what /nfl/recap always gets, since it
-    optimizes hindsight 'actual' outcomes, not a live simulator-informed
-    objective): True only from /nfl/lineup, to surface the game-simulator
-    paragraph and the active `objective` choice in the panel."""
+    MAX_LOW_TIER_DEFAULT's comment above optimize_lineup()."""
     return {
         'scoring': {
             'pass_yd': PASS_YD, 'pass_td': PASS_TD, 'pass_int': PASS_INT,
@@ -860,8 +634,6 @@ def methodology_context(salary_cap=None, roster_requirements=None, stack_min=0, 
         'stack_min': stack_min,
         'max_low_tier': max_low_tier if max_low_tier is not None else MAX_LOW_TIER_DEFAULT,
         'balance_low_percentile': BALANCE_LOW_PERCENTILE,
-        'sim_enabled': sim_enabled,
-        'sim_ceiling_percentile': SIM_CEILING_PERCENTILE,
         'risk_penalty_k': RISK_PENALTY_K,
         'objective': objective,
     }
@@ -1432,8 +1204,8 @@ def optimize_single_game(pool, cap=SINGLE_GAME_CAP, objective='projection', lock
 # adj = value x (1 + matchup pct / 100 x damping). The matchup pct is the
 # opponent defense's fantasy points allowed to that position vs league
 # average (app._nfl_build_matchup_card). Damping is Setting.matchup_damping;
-# 0.4 is the design's starting guess. Projections and the game sim already
-# condition on the opponent to a degree, so this partly double-counts, which
+# 0.4 is the design's starting guess. Projections already condition on the
+# opponent to a degree, so this partly double-counts, which
 # is why builds only use it when the user turns it on.
 DEFAULT_MATCHUP_DAMPING = 0.4
 
@@ -1449,27 +1221,27 @@ def matchup_factor(pct, damping=DEFAULT_MATCHUP_DAMPING):
     return max(0.0, 1 + pct / 100.0 * damping)
 
 
-def start_sit_tier(position, adj_median):
-    """Tier name for an adjusted median, or None for positions without tiers."""
+def start_sit_tier(position, adj_point):
+    """Tier name for a matchup-adjusted projection, or None for positions without tiers."""
     tiers = START_SIT_TIERS.get(position)
     if not tiers:
         return None
     for name, floor in zip(START_SIT_NAMES, tiers):
-        if adj_median >= floor:
+        if adj_point >= floor:
             return name
     return 'BENCH'
 
 
 def start_sit_ladder(players, position):
-    """[{'name', 'players'}] for one position, tiered by adj_median. Each
+    """[{'name', 'players'}] for one position, tiered by adj_point. Each
     player gets 'move': positive when the matchup lifts them up the
-    position's ranking vs plain sim median. `players` need 'position',
-    'sim_median', 'adj_median'."""
-    ps = sorted((p for p in players if p['position'] == position), key=lambda p: p['adj_median'], reverse=True)
-    med_rank = {id(p): i for i, p in enumerate(sorted(ps, key=lambda p: p['sim_median'], reverse=True))}
+    position's ranking vs the plain projection. `players` need 'position',
+    'point', 'adj_point'."""
+    ps = sorted((p for p in players if p['position'] == position), key=lambda p: p['adj_point'], reverse=True)
+    med_rank = {id(p): i for i, p in enumerate(sorted(ps, key=lambda p: p['point'], reverse=True))}
     out = {name: [] for name in START_SIT_NAMES}
     for i, p in enumerate(ps):
-        out[start_sit_tier(position, p['adj_median'])].append({**p, 'move': med_rank[id(p)] - i})
+        out[start_sit_tier(position, p['adj_point'])].append({**p, 'move': med_rank[id(p)] - i})
     return [{'name': name, 'players': out[name]} for name in START_SIT_NAMES]
 
 
@@ -1482,8 +1254,7 @@ def start_sit_ladder(players, position):
 #   RB   projection as-is: no market feature beat it consistently, and the
 #        game sim was worse (5.40 vs 4.98 MAE, 2026 weeks 6-8).
 #   REC  projection as-is: market features never helped. The game sim beat
-#        it by ~9% on 2026 weeks 6-8, but that's one season — tracked on
-#        /stats/matchups/record, not used, until a second season agrees.
+#        it by ~9% on 2026 weeks 6-8 only; it was retired 2026-12-17.
 # Bands: P10/P90 of (actual - combined) by projection tier, fit on 2024-26;
 # 76-84% coverage out of sample on two held-out seasons (target 80%).
 COMBINED_FIT = {'QB': {'intercept': -4.771, 'projection': 0.528, 'implied': 0.578}}

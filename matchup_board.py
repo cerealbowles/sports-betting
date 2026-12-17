@@ -1,8 +1,8 @@
-"""The Ouija Board (/stats/matchups): read each game three ways against the
+"""The Ouija Board (/stats/matchups): read each game two ways against the
 market's home spread and say whether the reads agree.
 
 Pure functions only. app.py's matchups_page() gathers the inputs (market
-line, the model's margin, the daily game sim, each team's point
+line and implied team scores, the model's margin, each team's point
 differential, the defense-vs-position grades and last-5 volume) and calls in
 here, so the verdict math stays testable without a Flask context.
 
@@ -10,28 +10,28 @@ Sign convention throughout: every edge is `market home spread - signal home
 spread`, so a positive edge means that signal thinks the HOME side is
 underpriced and a negative edge means the AWAY side is.
 
-The three signals:
+The two signals:
   model     the betting model's projected home margin (spread_model.
             best_margin), turned into a home spread.
-  sim       the daily drive-resampling game sim's average score
-            (nfl_game_simulator / NflSimGame).
   form      half the per-game point-differential gap, plus 1.5 for home
             field. Deliberately crude: it's the "what has each team actually
             done" sanity check, not a model.
+(A third, the drive-by-drive game sim, was retired 2026-12-17: further off
+than DraftKings on margins and 50% against the spread.)
 
-These are reads, not picks. None of the three has a validated ATS edge for
+These are reads, not picks. Neither has a validated ATS edge for
 NFL (see spread_model._ATS_PCT and the CFB conference-rating backtest), so
 the page shows them as context and never feeds a recommendation.
 """
 
 AGREE_PTS = 0.5        # a signal "agrees" when it points comp's way by at least this
-TARGET_PTS = 3.0       # all three agree and the average edge is at least this
-LEAN_PTS = 1.5         # two or more agree and the average edge is at least this
+TARGET_PTS = 3.0       # both agree and the average edge is at least this
+LEAN_PTS = 1.5         # both agree and the average edge is at least this
 HOME_FIELD_PTS = 1.5   # added to the point-diff line, per the design spec
 
 FAST_PLAYS = 125       # combined last-5 pass+rush attempts per game
 SLOW_PLAYS = 112
-SCRIPT_MARGIN = 3      # sim margin at which we name a trailing team
+SCRIPT_MARGIN = 3      # implied margin at which we name a trailing team
 
 VERDICT_ORDER = {'TARGET': 0, 'LEAN': 1, 'WATCH': 2, 'STAY AWAY': 3}
 
@@ -51,19 +51,16 @@ def form_line(home_diff_pg, away_diff_pg):
     return -((home_diff_pg - away_diff_pg) / 2 + HOME_FIELD_PTS)
 
 
-def read_game(mkt_h, model_h=None, sim_home=None, sim_away=None,
-              home_diff_pg=None, away_diff_pg=None):
+def read_game(mkt_h, model_h=None, home_diff_pg=None, away_diff_pg=None):
     """Score one game. Returns None without a market line (nothing to read
-    against). Any signal can be missing; the composite averages whichever are
-    present, and TARGET still needs all three, so a game missing one signal
-    can lean at most."""
+    against). Either signal can be missing; the composite averages whichever
+    is present, and TARGET and LEAN need both, so a game missing one can be
+    WATCH at most."""
     if mkt_h is None:
         return None
-    sim_line = spread_from_margin(sim_home - sim_away) if sim_home is not None and sim_away is not None else None
     f_line = form_line(home_diff_pg, away_diff_pg)
     edges = {
         'model': None if model_h is None else mkt_h - model_h,
-        'sim': None if sim_line is None else mkt_h - sim_line,
         'form': None if f_line is None else mkt_h - f_line,
     }
     present = [v for v in edges.values() if v is not None]
@@ -74,7 +71,7 @@ def read_game(mkt_h, model_h=None, sim_home=None, sim_away=None,
     agree = sum(1 for v in present if v * direction >= AGREE_PTS)
     oppose = sum(1 for v in present if v * direction <= -AGREE_PTS)
 
-    if agree == 3 and abs(comp) >= TARGET_PTS:
+    if agree == 2 and abs(comp) >= TARGET_PTS:
         verdict = 'TARGET'
     elif oppose >= 1 and agree >= 1:
         verdict = 'STAY AWAY'
@@ -89,7 +86,7 @@ def read_game(mkt_h, model_h=None, sim_home=None, sim_away=None,
         'edges': edges, 'n_signals': len(present), 'comp': comp, 'direction': direction,
         'agree': agree, 'oppose': oppose, 'verdict': verdict,
         'side': side, 'side_line': side_line, 'is_dog': side_line > 0,
-        'model_line': model_h, 'sim_line': sim_line, 'form_line': f_line,
+        'model_line': model_h, 'form_line': f_line,
     }
 
 
@@ -108,9 +105,10 @@ def half(x):
     return None if x is None else round(x * 2) / 2
 
 
-def script_read(away, home, vol_away, vol_home, sim_away, sim_home):
+def script_read(away, home, vol_away, vol_home, pts_away, pts_home):
     """Pace tag + one-line game-script read. vol_* are last-5 offense dicts
-    with pass_att_pg / rush_att_pg (or None)."""
+    with pass_att_pg / rush_att_pg (or None); pts_* are DraftKings' implied
+    team scores (or None)."""
     pace = None
     plays = None
     if vol_away and vol_home:
@@ -118,15 +116,15 @@ def script_read(away, home, vol_away, vol_home, sim_away, sim_home):
                  + vol_home['pass_att_pg'] + vol_home['rush_att_pg'])
         tag = 'FAST' if plays >= FAST_PLAYS else 'SLOW' if plays <= SLOW_PLAYS else None
         pace = f'{tag} · {round(plays)} PLAYS/G' if tag else f'{round(plays)} PLAYS/G'
-    if sim_away is None or sim_home is None:
+    if pts_away is None or pts_home is None:
         return {'pace': pace, 'plays': plays, 'text': None}
-    margin = sim_home - sim_away
+    margin = pts_home - pts_away
     if abs(margin) >= SCRIPT_MARGIN:
         lead, trail = (home, away) if margin > 0 else (away, home)
-        text = (f'{trail} likely trailing (sim {sim_away:.0f}–{sim_home:.0f}): expect extra {trail} '
+        text = (f'{trail} likely trailing (DraftKings {pts_away:.0f}–{pts_home:.0f}): expect extra {trail} '
                 f'passing; {lead} leans on the run late.')
     else:
-        text = f'Sim has it within {abs(margin):.0f}, a balanced script. Volume follows each team’s usual mix.'
+        text = f'DraftKings has it within {abs(margin):.0f}, a balanced script. Volume follows each team’s usual mix.'
     return {'pace': pace, 'plays': plays, 'text': text}
 
 
@@ -141,7 +139,7 @@ def why_text(home, away, r, move_text=None):
     e = r['edges']
     if r['verdict'] == 'STAY AWAY':
         parts = [f'{label} says {leans(e[k])}' for k, label in
-                 (('model', 'model'), ('sim', 'the sim'), ('form', 'point diff')) if e[k] is not None]
+                 (('model', 'model'), ('form', 'point diff')) if e[k] is not None]
         return 'The signals disagree: ' + ', '.join(parts) + '. No clean side.'
     if r['verdict'] == 'WATCH':
         return (f"Gaps are small (average {abs(r['comp']):.1f} pts). "
@@ -149,8 +147,6 @@ def why_text(home, away, r, move_text=None):
     bits = []
     if r['model_line'] is not None:
         bits.append(f"your model makes it {fmt_line(half(r['model_line']))}")
-    if r['sim_line'] is not None:
-        bits.append(f"the sim {fmt_line(half(r['sim_line']))}")
     if r['form_line'] is not None:
         bits.append(f"point differential {fmt_line(half(r['form_line']))}")
     text = f"Market has {home} at {fmt_line(r['side_line'] if r['side'] == 'home' else -r['side_line'])}. "

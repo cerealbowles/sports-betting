@@ -1,6 +1,6 @@
 """
 nba_game_simulator.py — Period-by-period Monte Carlo game simulation for
-NBA, the basketball counterpart to nfl_game_simulator.py. Resamples real
+NBA (modeled on the NFL drive simulator, retired 2026-12-17). Resamples real
 historical scoring outcomes (NbaPlay, via nba_stats_db.
 get_simulator_quarter_pool_db()) to build correlated team/player
 outcomes, the same "resample real data instead of drawing each player's
@@ -90,8 +90,8 @@ def _margin_bucket(margin):
     return len(_MARGIN_BUCKET_EDGES) - 2
 
 
-# Team-conditioning strength for _sample_quarter()'s weighted draw — NFL's
-# analog (TEAM_CONDITIONING_K in nfl_game_simulator.py) was fit via a real
+# Team-conditioning strength for _sample_quarter()'s weighted draw — the
+# retired NFL simulator's analog (TEAM_CONDITIONING_K) was fit via a real
 # grid search against 544 leakage-free backtested games. No equivalent
 # NBA backtest exists yet (see nba_player_bootstrap.py's own "UNVALIDATED"
 # caveat on nba_player_model.py, which this tilt is built from) — this is

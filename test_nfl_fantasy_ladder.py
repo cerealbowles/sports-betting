@@ -19,8 +19,8 @@ class LadderTests(unittest.TestCase):
         self.assertIsNone(nf.start_sit_tier('DST', 10))
 
     def test_ladder_moves(self):
-        ps = [{'name': 'A', 'position': 'RB', 'sim_median': 15, 'adj_median': 13},
-              {'name': 'B', 'position': 'RB', 'sim_median': 12, 'adj_median': 17}]
+        ps = [{'name': 'A', 'position': 'RB', 'point': 15, 'adj_point': 13},
+              {'name': 'B', 'position': 'RB', 'point': 12, 'adj_point': 17}]
         ladder = nf.start_sit_ladder(ps, 'RB')
         self.assertEqual([t['name'] for t in ladder], ['MUST START', 'SOLID', 'RISKY', 'BENCH'])
         self.assertEqual(ladder[0]['players'][0]['name'], 'B')
@@ -28,16 +28,24 @@ class LadderTests(unittest.TestCase):
         self.assertEqual(ladder[1]['players'][0]['move'], -1)
 
 
-class CalibrateDrawsTests(unittest.TestCase):
-    def test_stretches_around_median_and_clamps(self):
-        d = nf.calibrate_draws([2, 6, 10, 14, 18], 'WR', median=10)
-        self.assertEqual(d[2], 10)                      # median unchanged
-        self.assertAlmostEqual(d[1], 10 - 1.75 * 4)     # below stretched by 1.75
-        self.assertAlmostEqual(d[3], 10 + 1.15 * 4)     # above stretched by 1.15
-        self.assertEqual(d[0], 0.0)                     # 10 - 1.75*8 = -4 -> clamped to 0
+class RangeTests(unittest.TestCase):
+    def test_ranges_from_combined_and_dst_spread(self):
+        pool = [{'position': 'RB', 'projection': 12.0, 'combined': 12.0, 'comb_floor': 5.4, 'comb_ceiling': 20.6},
+                {'position': 'DST', 'projection': 7.0, 'combined': None, 'stddev': 4.0},
+                {'position': 'DST', 'projection': 6.0, 'combined': None, 'stddev': None}]
+        nf.attach_ranges(pool)
+        self.assertEqual((pool[0]['floor'], pool[0]['point'], pool[0]['ceiling']), (5.4, 12.0, 20.6))
+        self.assertEqual((pool[1]['floor'], pool[1]['point'], pool[1]['ceiling']), (1.9, 7.0, 12.1))
+        self.assertEqual((pool[2]['floor'], pool[2]['ceiling']), (6.0, 6.0))
 
-    def test_unknown_position_untouched(self):
-        self.assertEqual(nf.calibrate_draws([3, 1, 2], 'DST'), [1, 2, 3])
+    def test_lineup_range(self):
+        lineup = [{'point': 20.0, 'floor': 10.0, 'ceiling': 30.0}, {'point': 10.0, 'floor': 5.0, 'ceiling': 15.0, 'mult': 1.5}]
+        r = nf.lineup_range(lineup, target=35)
+        self.assertEqual(r['median'], 35.0)
+        self.assertEqual(r['p_target'], 50)
+        sd = ((20 / 2.5632) ** 2 + (15 / 2.5632) ** 2) ** 0.5
+        self.assertAlmostEqual(r['ceiling'], round(35 + 1.2816 * sd, 1), places=1)
+        self.assertGreater(nf.lineup_range(lineup, target=20)['p_target'], 90)
 
 
 class CombinedProjectionTests(unittest.TestCase):
