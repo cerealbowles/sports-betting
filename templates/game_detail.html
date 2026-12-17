@@ -3,306 +3,437 @@
 {% block head %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <style>
-/* Aliased to the app-wide The Bear Den tokens (static/styles.css :root)
-   instead of its own standalone dark palette — this page used to drift
-   visually from the rest of the app (lighter blue-black vs the app's
-   purple-black, its own green/amber/red vs the shared win/orange/loss).
-   Keeping the --gdp-* names (so none of the rules below have to change)
-   but pointing them at the real tokens unifies the look without touching
-   any of this file's layout/JS. */
-.gdp { --gdp-bg:var(--bg); --gdp-surface:var(--bg-card); --gdp-surface2:var(--bg-card-2); --gdp-surface3:var(--bg-input);
-       --gdp-border:var(--border); --gdp-text:var(--text); --gdp-muted:var(--silver); --gdp-dim:var(--text-muted);
-       --gdp-good:var(--win); --gdp-amber:var(--orange); --gdp-bad:var(--loss);
-       background:var(--gdp-bg); color:var(--gdp-text); font-variant-numeric:tabular-nums;
-       margin:0; padding:16px; box-sizing:border-box; }
-.gdp .gdp-team-name, .gdp .gdp-section-head span:first-child { font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; letter-spacing:0.3px; }
-.gdp .gdp-team-name { font-size:19px; }
-.gdp .gdp-kickoff, .gdp .gdp-pick-val { font-family:var(--font-cond); }
-.gdp .gdp-pick-price b, .gdp .price, .gdp .gdp-vgrid b, .gdp .gdp-pill, .gdp .gdp-score { font-family:var(--font-mono); }
-.gdp .gdp-score {
-    display:flex; align-items:baseline; justify-content:center; gap:14px;
-    font-size:clamp(44px, 7vw, 72px); font-weight:500; line-height:1; margin:2px 0;
-}
-.gdp .gdp-score .lead { color:var(--text); }
-.gdp .gdp-score .trail { color:var(--text-muted); }
-.gdp .gdp-score-sep { font-size:22px; color:var(--text-muted); align-self:center; }
-.gdp .gdp-live-badge {
-    display:inline-flex; align-items:center; gap:6px;
-    font-size:12px; font-weight:800; color:var(--orange);
-}
-.gdp .gdp-live-dot { width:7px; height:7px; border-radius:50%; background:var(--orange); animation: live-dot-pulse 1.6s ease-in-out infinite; }
-.gdp a { color: var(--gdp-muted); text-decoration:none; }
-.gdp .hub-rail-head a { color: var(--orange); }
+/* Game page, in the Bear Den's game-day look: the navy broadcast band runs
+   out of the header and carries the scorebug and section tabs (as on
+   Start/Sit), then flat cards with display-type headings, sentence-case
+   labels, and the 12° slant only on graphics. Wherever a side is colored,
+   away is ink and home is Bears orange (--away / --home). The --gdp-* names
+   stay as aliases for the inline styles and scripts below. */
+.gdp { --gdp-surface:var(--surface); --gdp-surface2:var(--surface-2); --gdp-surface3:var(--bg-input);
+       --gdp-border:var(--line); --gdp-text:var(--text); --gdp-muted:var(--silver); --gdp-dim:var(--text-muted);
+       --gdp-good:var(--win); --gdp-amber:var(--gold-text); --gdp-bad:var(--loss);
+       --away:var(--ink); --home:var(--orange); --on-away:var(--on-ink);
+       color:var(--text); font-variant-numeric:tabular-nums; }
+.gdp a { color:var(--gdp-muted); text-decoration:none; }
 .gdp .gdp-tab-off { display:none !important; }
-.gdp .gdp-tabs { display:flex; gap:22px; overflow-x:auto; border-bottom:1px solid var(--gdp-border); margin:-4px 0 16px; scrollbar-width:none; }
+.gdp .gdp-disp { font-family:var(--font-display); font-stretch:62%; font-style:italic; font-weight:900; }
+
+/* ── Broadcast band: kicker, kickoff or score, scorebug, tabs ── */
+.gdh { position:relative; margin:-20px 0 18px; padding:2px 0 0; background:var(--navy); color:#fff;
+       box-shadow:0 0 0 100vmax var(--navy); clip-path:inset(0 -100vmax); }
+.gdh::after { content:''; position:absolute; right:0; top:0; height:150px; width:140px; pointer-events:none;
+              background:repeating-linear-gradient(-62deg, transparent 0 14px, rgba(255,255,255,0.05) 14px 22px); }
+.gdh > * { position:relative; z-index:1; }
+.gdp .gdh-top { display:flex; justify-content:space-between; align-items:center; gap:12px; font-size:0.8rem; color:rgba(255,255,255,0.72); }
+.gdp .gdh-top a { display:inline-flex; align-items:center; min-height:40px; color:#fff; font-weight:700; }
+.gdh-when { display:flex; align-items:center; flex-wrap:wrap; gap:4px 14px; }
+.gdh-time { font-family:var(--font-display); font-stretch:62%; font-style:italic; font-weight:900;
+            font-size:clamp(2.6rem, 11vw, 3.6rem); line-height:0.95; color:#fff; }
+.gdh-time.sm { font-size:clamp(1.9rem, 8vw, 2.6rem); }
+.gdh-venue { margin:6px 0 0; font-size:0.84rem; color:rgba(255,255,255,0.8); }
+.gdh .gd-livedot { font-size:0.9rem; }
+.gdh .hub-diamond-base { border-color:rgba(255,255,255,0.4); }
+.gdh .hub-diamond-base.on { border-color:#FF6A2B; background:#FF6A2B; }
+.gdh .hub-count { color:rgba(255,255,255,0.75); }
+
+.gdh-bug { margin-top:14px; }
+.gdh-cols, .gdh-row { display:grid; grid-template-columns:40px minmax(0, 1fr) 3.3rem 3.6rem; gap:0 10px; align-items:center; }
+.gdh-cols { padding-bottom:4px; border-bottom:1px solid rgba(255,255,255,0.16); font-size:0.7rem; color:rgba(255,255,255,0.6); }
+.gdh-cols span { text-align:right; }
+.gdh-cols span:first-child { grid-column:3; }
+.gdh-row { padding:10px 0; border-bottom:1px solid rgba(255,255,255,0.16); }
+.gdh-logo { display:flex; align-items:center; justify-content:center; width:40px; height:40px; border-radius:3px; background:#fff;
+            color:var(--navy); font-family:var(--font-display); font-stretch:62%; font-style:italic; font-weight:900; font-size:0.95rem; }
+.gdh-logo img { width:30px; height:30px; object-fit:contain; }
+.gdh-logo img.gdp-badge-hidden { display:none; }
+.gdh-logo span { display:none; }
+.gdh-logo img.gdp-badge-hidden ~ span, .gdh-logo:not(:has(img)) span { display:inline; }
+.gdh-name { min-width:0; }
+.gdh-name b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:var(--font-display);
+              font-stretch:62%; font-style:italic; font-weight:900; font-size:1.4rem; line-height:1.05; }
+.gdh-name small { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; margin-top:3px; font-size:0.76rem; color:rgba(255,255,255,0.72); }
+.gdh-form { display:inline-flex; gap:3px; }
+.gdh-form i { width:15px; height:15px; font:800 0.6rem/15px var(--font-body); font-style:normal; text-align:center; transform:skewX(var(--slant)); }
+.gdh-form i.w { background:rgba(76,201,140,0.24); color:#7BE3AE; }
+.gdh-form i.l { background:rgba(255,123,113,0.22); color:#FFA39C; }
+.gdh-num { text-align:right; font-family:var(--font-display); font-stretch:70%; font-style:italic; font-weight:900; font-size:1.3rem; line-height:1; }
+.gdh-num.none { color:rgba(255,255,255,0.4); }
+.gdh-score { grid-column:3 / -1; text-align:right; font-family:var(--font-display); font-stretch:62%; font-style:italic; font-weight:900; font-size:2.7rem; line-height:0.9; }
+.gdh-row.trail .gdh-score, .gdh-row.trail .gdh-name b { color:rgba(255,255,255,0.55); }
+.gdh .hub-linescore-wrap { padding:6px 0 0; }
+.gdh .hub-linescore { min-width:0; }
+.gdh .hub-linescore th, .gdh .hub-linescore td { color:rgba(255,255,255,0.7); }
+.gdh .hub-linescore th[scope="row"], .gdh .hub-linescore thead th:first-child, .gdh .hub-linescore .tot { color:#fff; }
+.gdh .hub-linescore tbody tr { border-top-color:rgba(255,255,255,0.16); }
+.gdh .hub-linescore .tot { border-left-color:rgba(255,255,255,0.16); }
+.gdh-odds { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0 4px; font-size:0.76rem; color:rgba(255,255,255,0.62); }
+.gdh-odds button { flex:none; min-height:36px; padding:0 12px; color:#fff; background:transparent; border:1px solid rgba(255,255,255,0.28); border-radius:3px; font-size:0.8rem; }
+.gdh-odds button:hover { background:rgba(255,255,255,0.1); transform:none; box-shadow:none; }
+@media (min-width:900px) {
+  .gdh-body { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 560px); gap:0 40px; align-items:end; }
+  .gdh-bug { margin-top:0; }
+  .gdh .hub-linescore-wrap { max-width:560px; margin-left:auto; }
+  .gdp #gdStakes { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:0 32px; }
+  .gdp #gdStakes .gdx-stake { padding-top:0; }
+  .gdp #gdFlist { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); column-gap:40px; }
+  .gdp #gdFlist .gdx-pl:nth-child(2) { border-top:0; }
+}
+
+.gdp .gdp-tabs { display:flex; gap:0; margin:4px 0 0 -12px; overflow-x:auto; scrollbar-width:none; }
 .gdp .gdp-tabs::-webkit-scrollbar { display:none; }
-.gdp .gdp-tabs button { flex:0 0 auto; padding:12px 2px 11px; border:0; border-bottom:2px solid transparent; background:transparent; color:var(--gdp-dim); font:inherit; font-weight:600; font-size:15px; cursor:pointer; }
-.gdp .gdp-tabs button:hover { color:var(--gdp-text); }
-.gdp .gdp-tabs button[aria-current="page"] { color:var(--gdp-text); font-weight:800; border-bottom-color:var(--orange); }
+.gdp .gdp-tabs button { position:relative; flex:0 0 auto; min-height:48px; padding:0 12px; border:0; border-radius:0; background:transparent;
+                        color:rgba(255,255,255,0.68); font:700 0.92rem var(--font-body); box-shadow:none; }
+.gdp .gdp-tabs button:hover { color:#fff; background:transparent; transform:none; box-shadow:none; }
+.gdp .gdp-tabs button[aria-current="page"] { color:#fff; }
+.gdp .gdp-tabs button[aria-current="page"]::after { content:''; position:absolute; left:12px; right:12px; bottom:0; height:3px; background:var(--orange); transform:skewX(var(--slant)); }
+
+/* ── Cards and headings ── */
+.gdp .gdp-card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-bottom:12px; }
+.gdp .gdp-section-head, .gdp .hub-rail-head { display:flex; justify-content:space-between; align-items:baseline; gap:4px 10px; margin-bottom:12px; }
+.gdp .gdp-section-head { flex-wrap:wrap; }
+.gdp .gdp-section-head > span:first-child { white-space:nowrap; }
+.gdp .gdp-section-head > span:first-child, .gdp .gdp-h { font-family:var(--font-display); font-stretch:62%; font-style:italic; font-weight:900;
+                                                         font-size:1.45rem; line-height:1; color:var(--text); }
+.gdp .gdp-section-head > span + span, .gdp .gdp-section-head > a { font-size:0.76rem; color:var(--text-muted); text-align:right; }
+.gdp .gdp-section-head > a, .gdp .hub-rail-head a { color:var(--orange); font-weight:800; }
+.gdp .hub-rail-head { padding:16px 16px 0; }
+.gdp .gdp-cols { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-start; }
+.gdp .gdp-main { flex:999 1 560px; min-width:0; }
+.gdp .gdp-rail { flex:1 1 320px; min-width:0; }
+
+/* Side tags: slanted chips, ink for away, orange for home. */
+.gdp .gdp-side { display:inline-block; padding:3px 7px; transform:skewX(var(--slant)); font-family:var(--font-display); font-stretch:75%;
+                 font-style:italic; font-weight:900; font-size:0.78rem; line-height:1; background:var(--line); color:var(--text); }
+.gdp .gdp-side b { display:inline-block; transform:skewX(12deg); font-weight:inherit; }
+.gdp .gdp-side.away { background:var(--away); color:var(--on-away); }
+.gdp .gdp-side.home { background:var(--home); color:#fff; }
+
+/* ── Verdict cards (Odds & model) ── */
+.gdp .gdp-verdicts { display:flex; flex-wrap:wrap; gap:12px; margin-bottom:12px; }
+.gdp .gdp-vcard { flex:1 1 280px; display:flex; flex-direction:column; gap:12px; padding:16px; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); }
+.gdp .gdp-vcard.tag-play { box-shadow:inset 3px 0 0 var(--win); }
+.gdp .gdp-vcard.tag-lean { box-shadow:inset 3px 0 0 var(--gold); }
+.gdp .gdp-vcard.tag-check { box-shadow:inset 3px 0 0 var(--loss); }
+.gdp .gdp-vhead { display:flex; justify-content:space-between; align-items:center; font-size:0.8rem; font-weight:700; color:var(--text-muted); }
+.gdp .gd-flag.green { background:var(--win); }
+.gdp .gd-flag.mute { background:var(--line); color:var(--text); }
+.gdp .gdp-pick { display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
+.gdp .gdp-pick-val { font-family:var(--font-display); font-stretch:62%; font-style:italic; font-weight:900; font-size:2.4rem; line-height:0.95; color:var(--stat-text); }
+.gdp .gdp-pick-val.check { color:var(--gold-text); }
+.gdp .gdp-pick-price { font-size:0.8rem; color:var(--text-muted); text-align:right; white-space:nowrap; }
+.gdp .gdp-pick-price b { font-family:var(--font-display); font-stretch:70%; font-style:italic; font-weight:900; font-size:1.3rem; color:var(--text); }
+.gdp .gdp-vgrid { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin:0; padding:10px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+.gdp .gdp-vgrid dt { font-size:0.72rem; color:var(--text-muted); }
+.gdp .gdp-vgrid dd { margin:2px 0 0; font-family:var(--font-display); font-stretch:70%; font-style:italic; font-weight:900; font-size:1.25rem; line-height:1; }
+.gdp .gdp-vgrid dd.good { color:var(--win); }
+.gdp .gdp-vfoot { font-size:0.8rem; color:var(--text-muted); }
+.gdp .gdp-vfoot b { color:var(--text); }
+.gdp .gdp-why { margin:0; font-size:0.82rem; line-height:1.45; color:var(--text-muted); }
+.gdp .gdp-gate-note { margin:0; padding:8px 12px; font-size:0.8rem; line-height:1.45; color:var(--text); background:var(--warn-bg); border-left:3px solid var(--gold); border-radius:var(--radius-sm); }
+
+/* Win chance: the model blend as a head-to-head bar. */
+.gdp .gdp-h2h { margin:0; height:30px; }
+.gdp .gdp-h2h .a { background:var(--away); color:var(--on-away); }
+.gdp .gdp-h2h .b { background:var(--home); color:#fff; justify-content:flex-end; }
+.gdp .gdp-blend-key { margin:10px 0 0; font-size:0.8rem; line-height:1.45; color:var(--text-muted); }
+.gdp .gdp-blend-key b { color:var(--text); }
+
+/* ── Line movement ── */
+.gdp .gdp-lm-tabs { display:flex; gap:4px; width:fit-content; margin-bottom:8px; padding:3px; background:var(--surface-2); border-radius:var(--radius); }
+.gdp .gdp-lm-tab { height:34px; padding:0 14px; border:0; border-radius:var(--radius-sm); background:transparent; color:var(--text-muted); font-size:0.82rem; font-weight:700; }
+.gdp .gdp-lm-tab:hover { background:transparent; color:var(--text); transform:none; box-shadow:none; }
+.gdp .gdp-lm-tab[aria-selected="true"] { background:var(--ink); color:var(--on-ink); }
+.gdp .gdp-lm-tab:disabled { opacity:.35; cursor:default; }
+.gdp .gdp-lm-drift { display:flex; align-items:center; justify-content:center; gap:12px; margin:2px 0 10px; }
+.gdp .gdp-lm-model-note { text-align:center; font-size:0.78rem; color:var(--stat-text); margin-top:8px; }
+.gdp .gdp-lm-drift-team { display:flex; flex-direction:column; align-items:center; gap:4px; font-size:0.72rem; font-weight:700; color:var(--text-muted); opacity:.4; transition:opacity .2s; }
+.gdp .gdp-lm-drift-team.gdp-lm-drift-favored { opacity:1; color:var(--text); }
+.gdp .gdp-lm-drift-team img { width:32px; height:32px; object-fit:contain; }
+.gdp .gdp-lm-drift-arrow { display:flex; flex-direction:column; align-items:center; gap:2px; }
+.gdp .gdp-lm-drift-arrow #lmDriftArrow { color:var(--orange); font-size:20px; display:inline-block; }
+.gdp .gdp-lm-drift-arrow #lmDriftArrow.gdp-lm-drift-left { transform:scaleX(-1); }
+.gdp .gdp-lm-drift-arrow #lmDriftArrow.gdp-lm-drift-flat { color:var(--text-muted); font-size:16px; transform:none; }
+.gdp .gdp-lm-drift-label { font-size:0.72rem; color:var(--text-muted); font-weight:700; }
+.gdp .gdp-lm-chart-wrap { position:relative; height:160px; }
+
+/* ── Matchup tab ── */
+.gdp .gdp-notes { list-style:none; margin:0; padding:0; }
+.gdp .gdp-note { padding:9px 12px; margin-bottom:6px; font-size:0.86rem; line-height:1.45; background:var(--surface-2); border-radius:var(--radius-sm); box-shadow:inset 3px 0 0 var(--border-strong); }
+.gdp .gdp-note.fav-away { box-shadow:inset 3px 0 0 var(--away); }
+.gdp .gdp-note.fav-home { box-shadow:inset 3px 0 0 var(--home); }
+.gdp .gdp-note.sample { background:none; box-shadow:none; color:var(--text-muted); font-size:0.74rem; padding:2px 0; }
+.gdp .gdp-unit-row { display:grid; grid-template-columns:minmax(0, 1fr) 4.6rem minmax(0, 1fr); align-items:center; gap:10px; padding:10px 0; border-top:1px solid var(--line); font-size:0.84rem; }
+.gdp .gdp-unit-row:first-of-type { border-top:0; padding-top:0; }
+.gdp .gdp-unit-row .rk { font-family:var(--font-display); font-stretch:70%; font-style:italic; font-weight:900; font-size:1.05rem; }
+.gdp .gdp-unit-row small { display:block; color:var(--text-muted); font-size:0.72rem; }
+.gdp .gdp-unit-row .edge { text-align:center; white-space:nowrap; }
+.gdp .gdp-cmp-key { display:flex; justify-content:space-between; margin-bottom:8px; }
+.gdp .gdp-stat-row { display:grid; grid-template-columns:3rem minmax(0, 1fr) 7rem minmax(0, 1fr) 3rem; align-items:center; gap:8px; margin-bottom:8px; }
+.gdp .gdp-stat-row .v { font-family:var(--font-display); font-stretch:75%; font-style:italic; font-weight:900; font-size:1.05rem; line-height:1; color:var(--text-muted); }
+.gdp .gdp-stat-row .v.edge { color:var(--text); }
+.gdp .gdp-stat-row .v:last-child { text-align:right; }
+.gdp .gdp-stat-row .lbl { text-align:center; font-size:0.72rem; font-weight:700; color:var(--text-muted); }
+.gdp .gdp-stat-bar { display:flex; height:8px; }
+.gdp .gdp-stat-bar.a { justify-content:flex-end; }
+.gdp .gdp-stat-bar i { display:block; height:100%; background:var(--line); transform:skewX(var(--slant)); }
+.gdp .gdp-stat-bar.a i.edge { background:var(--away); }
+.gdp .gdp-stat-bar.b i.edge { background:var(--home); }
+.gdp .gdp-side-name { font-weight:800; font-size:0.84rem; margin-bottom:6px; }
+.gdp .gdp-side-name.away { color:var(--text); }
+.gdp .gdp-side-name.home { color:var(--orange); }
+.gdp .gdp-last5 { display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:16px 24px; }
+.gdp .gdp-form-games { display:flex; flex-direction:column; }
+.gdp .gdp-form-row { display:grid; grid-template-columns:22px minmax(0, 1fr) auto; gap:10px; align-items:center; padding:7px 0; border-top:1px solid var(--line); font-size:0.84rem; }
+.gdp .gdp-form-row:first-child { border-top:0; }
+.gdp .gdp-form-row .sc { color:var(--text-muted); }
+.gdp .gdp-chip { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; font-size:0.68rem; font-weight:800; transform:skewX(var(--slant)); }
+.gdp .gdp-chip.w { background:var(--win-bg); color:var(--win); }
+.gdp .gdp-chip.l { background:var(--loss-bg); color:var(--loss); }
+.gdp .gdp-inj-row { display:grid; grid-template-columns:2.6rem minmax(0, 1fr); gap:10px; align-items:center; padding:8px 0; border-top:1px solid var(--line); font-size:0.84rem; }
+.gdp .gdp-side-name + .gdp-inj-row { border-top:0; }
+.gdp .gdp-inj-status { justify-self:start; padding:3px 6px; transform:skewX(var(--slant)); font-family:var(--font-display); font-stretch:75%; font-style:italic;
+                       font-weight:900; font-size:0.74rem; line-height:1; background:var(--line); color:var(--text); }
+.gdp .gdp-inj-status.out, .gdp .gdp-inj-status.injured-reserve, .gdp .gdp-inj-status.suspended, .gdp .gdp-inj-status.suspension { background:var(--loss); color:#fff; }
+.gdp .gdp-inj-status.questionable, .gdp .gdp-inj-status.doubtful, .gdp .gdp-inj-status.day-to-day, .gdp .gdp-inj-status.probable, .gdp .gdp-inj-status.game-time-decision { background:var(--gold); color:var(--navy); }
+:root[data-theme="night"] .gdp .gdp-inj-status.out, :root[data-theme="night"] .gdp .gdp-inj-status.injured-reserve,
+:root[data-theme="night"] .gdp .gdp-inj-status.suspended, :root[data-theme="night"] .gdp .gdp-inj-status.suspension { color:#1A0B09; }
+.gdp .gdp-inj-season { color:var(--text-muted); font-size:0.74rem; margin-top:2px; }
+.gdp .gdp-sit-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.gdp .gdp-sit-cell { padding:10px 12px; background:var(--surface-2); border-radius:var(--radius-sm); }
+.gdp .gdp-sit-cell > span:first-child { display:block; font-size:0.72rem; color:var(--text-muted); margin-bottom:2px; }
+.gdp .gdp-sit-cell b { font-size:0.9rem; }
+.gdp .gdp-sit-cell .n { color:var(--text-muted); font-size:0.72rem; margin-top:2px; }
+.gdp .gdp-sit-rest { display:flex; align-items:center; gap:6px; }
+.gdp .gdp-sit-rest-logo { width:16px; height:16px; object-fit:contain; }
+
+/* ── DraftKings market (rail) ── */
+.gdp .gdp-market { display:flex; flex-direction:column; gap:6px; margin-bottom:12px; }
+.gdp .gdp-market:last-child { margin-bottom:0; }
+.gdp .gdp-market-label { display:flex; justify-content:space-between; font-size:0.8rem; }
+.gdp .gdp-market-label span { color:var(--text-muted); }
+.gdp .gdp-market-sides { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.gdp .gdp-market-side { padding:8px 10px; background:var(--surface-2); border-radius:var(--radius-sm); font-weight:700; font-size:0.86rem; }
+.gdp .gdp-market-side.model { box-shadow:inset 0 0 0 2px var(--stat); }
+.gdp .gdp-market-side .price { float:right; font-family:var(--font-display); font-stretch:70%; font-style:italic; font-weight:900; font-size:1.2rem; line-height:1.1; }
+.gdp .gdp-market-side .sub { clear:both; font-weight:400; font-size:0.72rem; color:var(--text-muted); }
+
+/* ── Live: win probability, at the plate, plays, box score ── */
+.gdp .gdp-clock { font-size:0.84rem; font-weight:800; color:#FF6A2B; }
 .gdp .gdp-wp-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:8px; margin-bottom:12px; }
 .gdp .gdp-wp-chart { position:relative; height:200px; }
 .gdp .gdp-wp-chart svg { display:block; }
-.gdp .gdp-wp-axis { position:absolute; left:0; font-family:var(--font-mono); font-size:11px; color:var(--gdp-dim); }
+.gdp .gdp-wp-axis { position:absolute; left:0; font-size:11px; color:var(--text-muted); }
 .gdp .gdp-wp-axis.top { top:0; } .gdp .gdp-wp-axis.bot { bottom:0; }
-.gdp .gdp-wp-marks { position:relative; height:16px; margin-top:6px; font-size:11px; color:var(--gdp-dim); }
+.gdp .gdp-wp-marks { position:relative; height:16px; margin-top:6px; font-size:11px; color:var(--text-muted); }
 .gdp .gdp-wp-marks span { position:absolute; transform:translateX(-50%); }
 .gdp .gdp-plays { list-style:none; margin:0; padding:4px 0; }
-.gdp .gdp-plays li { display:flex; align-items:flex-start; gap:14px; padding:10px 20px; font-size:14px; line-height:1.45; }
-.gdp .gdp-plays li.scoring { background:rgba(200,56,3,0.06); }
-.gdp .gdp-play-when { flex:0 0 78px; font-size:12px; color:var(--gdp-dim); padding-top:2px; }
-.gdp .gdp-play-text { flex:1; min-width:0; color:var(--gdp-text); }
-.gdp .gdp-play-tag { font-size:10px; font-weight:800; color:var(--orange); margin-right:8px; }
-.gdp .gdp-play-score { font-size:13px; color:var(--gdp-muted); white-space:nowrap; }
+.gdp .gdp-plays li { display:flex; align-items:flex-start; gap:14px; padding:10px 16px; font-size:0.86rem; line-height:1.45; border-top:1px solid var(--line); }
+.gdp .gdp-plays li:first-child { border-top:0; }
+.gdp .gdp-plays li.scoring { background:var(--orange-dim); box-shadow:inset 3px 0 0 var(--orange); }
+.gdp .gdp-play-when { flex:0 0 78px; font-size:0.74rem; color:var(--text-muted); padding-top:2px; }
+.gdp .gdp-play-text { flex:1; min-width:0; color:var(--text); }
+.gdp .gdp-play-tag { font-size:0.7rem; font-weight:800; color:var(--orange); margin-right:8px; }
+.gdp .gdp-play-score { font-size:0.8rem; color:var(--text-muted); white-space:nowrap; }
 .gdp .gdp-box-team + .gdp-box-team { margin-top:18px; }
-.gdp .gdp-box-abbr { font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size:22px; margin-bottom:6px; }
+.gdp .gdp-box-abbr { font-family:var(--font-display); font-stretch:62%; font-style:italic; font-weight:900; font-size:1.3rem; margin-bottom:6px; }
 .gdp .gdp-box-wrap { overflow-x:auto; margin-bottom:10px; }
-.gdp .gdp-box { width:100%; border-collapse:collapse; font-family:var(--font-mono); font-size:12.5px; }
-.gdp .gdp-box th, .gdp .gdp-box td { padding:6px 8px; text-align:center; white-space:nowrap; border-top:1px solid var(--gdp-border); color:var(--gdp-muted); font-weight:400; }
-.gdp .gdp-box thead th { color:var(--gdp-dim); border-top:0; font-size:11px; }
-.gdp .gdp-box .l { text-align:left; color:var(--gdp-text); font-family:var(--font-body); }
-.gdp .gdp-box thead .l { font-family:var(--font-cond); font-weight:700; color:var(--gdp-muted); }
+.gdp .gdp-box { width:100%; border-collapse:collapse; font-size:0.78rem; }
+.gdp .gdp-box th, .gdp .gdp-box td { padding:6px 8px; text-align:center; white-space:nowrap; border-top:1px solid var(--line); color:var(--silver); font-weight:400; }
+.gdp .gdp-box thead th { color:var(--text-muted); border-top:0; font-size:0.7rem; }
+.gdp .gdp-box .l { text-align:left; color:var(--text); }
+.gdp .gdp-box thead .l { font-weight:700; color:var(--silver); }
 .gdp .gdp-atbat { display:flex; flex-wrap:wrap; gap:22px; margin-top:14px; }
-.gdp .gdp-zone { position:relative; flex:0 0 180px; height:220px; background:var(--gdp-surface3); border-radius:12px; overflow:hidden; }
+.gdp .gdp-zone { position:relative; flex:0 0 180px; height:220px; background:var(--surface-2); border-radius:var(--radius); overflow:hidden; }
 .gdp .gdp-zone-box { position:absolute; border:1.5px solid var(--border-strong); }
-.gdp .gdp-pitch-dot { position:absolute; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:11px; background:var(--gdp-surface2); border:2px solid var(--gdp-muted); color:var(--gdp-text); }
-.gdp .gdp-pitch-dot.strike { background:var(--orange); border-color:var(--orange); color:var(--bg); }
+.gdp .gdp-pitch-dot { position:absolute; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:11px; background:var(--surface); border:2px solid var(--silver); color:var(--text); }
+.gdp .gdp-pitch-dot.strike { background:var(--orange); border-color:var(--orange); color:#fff; }
 .gdp .gdp-atbat-info { flex:1 1 300px; min-width:0; display:flex; flex-direction:column; gap:14px; }
 .gdp .gdp-atbat-who { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-.gdp .gdp-atbat-who b { display:block; font-size:16px; margin:4px 0 2px; }
+.gdp .gdp-atbat-who b { display:block; font-size:1rem; margin:4px 0 2px; }
 .gdp .gdp-pitches { list-style:none; margin:0; padding:0; }
-.gdp .gdp-pitches li { display:flex; align-items:center; gap:12px; padding:8px 0; border-top:1px solid var(--gdp-border); font-size:14px; }
+.gdp .gdp-pitches li { display:flex; align-items:center; gap:12px; padding:8px 0; border-top:1px solid var(--line); font-size:0.86rem; }
 .gdp .gdp-pitches li b { flex:1; }
-.gdp .gdp-pitch-count { border-top:0 !important; color:var(--gdp-muted); font-size:13px !important; }
-.gdp .gdp-pitch-n { width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:11px; background:var(--gdp-surface2); flex:0 0 auto; }
-.gdp .gdp-pitch-n.strike { background:var(--orange); color:var(--bg); }
-@media (max-width:480px) { .gdp .gdp-play-when { flex-basis:56px; } .gdp .gdp-plays li { padding:10px 14px; gap:10px; } }
+.gdp .gdp-pitch-count { border-top:0 !important; color:var(--silver); font-size:0.8rem !important; }
+.gdp .gdp-pitch-n { width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:11px; background:var(--surface-2); flex:0 0 auto; }
+.gdp .gdp-pitch-n.strike { background:var(--orange); color:#fff; }
 
-.gdp .gdp-clock { font-size:13px; font-weight:700; color:var(--orange); letter-spacing:0.04em; }
-.gdp .gdp-hero-linescore { flex:1 1 100%; padding:8px 0 0; }
-.gdp .gdp-yourbet { border-color:rgba(30,138,85,0.32); }
-.gdp .gdp-yourbet-head { display:flex; justify-content:space-between; align-items:center; gap:10px; }
-.gdp .gdp-yourbet-state { font-size:11px; font-weight:800; letter-spacing:0.08em; padding:5px 10px; border-radius:999px; background:var(--gdp-surface2); color:var(--gdp-muted); }
-.gdp .gdp-yourbet-state.good { background:var(--win); color:var(--bg); }
-.gdp .gdp-yourbet-state.bad { background:rgba(200,56,3,0.16); color:var(--loss); }
-.gdp .gdp-yourbet-pick { display:flex; align-items:baseline; gap:12px; margin-top:12px; font-size:22px; }
-.gdp .gdp-yourbet-pick .mono { font-size:19px; color:var(--gdp-muted); }
-.gdp .gdp-yourbet-sub { font-size:13px; color:var(--gdp-dim); margin-top:4px; }
-.gdp .gdp-topbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
-.gdp .gdp-back { display:inline-flex; align-items:center; gap:6px; font-weight:600; font-size:14px; }
-.gdp .gdp-week { color:var(--gdp-dim); font-size:14px; margin-left:12px; }
-.gdp .gdp-refresh { font-size:13px; color:var(--gdp-dim); }
-.gdp .gdp-refresh button { margin-left:8px; height:30px; padding:0 10px; border-radius:8px; border:1px solid var(--gdp-border); background:var(--gdp-surface); color:var(--gdp-muted); cursor:pointer; }
-.gdp .gdp-card { background:var(--gdp-surface); border:1px solid var(--gdp-border); border-radius:18px; padding:20px; margin-bottom:16px; }
-.gdp .gdp-hero { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:20px; }
-.gdp .gdp-team { display:flex; align-items:center; gap:14px; flex:1 1 220px; }
-.gdp .gdp-team.home { justify-content:flex-end; text-align:right; }
-.gdp .gdp-badge { width:56px; height:56px; border-radius:14px; display:flex; align-items:center; justify-content:center; font-family:var(--font-cond); font-weight:700; font-size:22px; flex:none; }
-.gdp .gdp-badge.away { background:var(--purple-dim); border:2px solid #6E9BFF; color:var(--stat-text); }
-.gdp .gdp-badge.home { background:var(--callout-bg); border:2px solid #FF8A3D; color:var(--orange); }
-.gdp .gdp-badge img { width:36px; height:36px; object-fit:contain; }
-.gdp .gdp-badge img.gdp-badge-hidden { display:none; }
-.gdp .gdp-badge span { display:none; }
-.gdp .gdp-badge img.gdp-badge-hidden ~ span { display:inline; }
-.gdp .gdp-badge:not(:has(img)) span { display:inline; }
-.gdp .gdp-team-name { font-size:17px; font-weight:700; }
-.gdp .gdp-team-sub { font-size:13px; color:var(--gdp-muted); }
-.gdp .gdp-l5 { display:flex; gap:4px; margin-top:4px; }
-.gdp .gdp-l5 .home { justify-content:flex-end; }
-.gdp .gdp-chip { display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:6px; font-size:11px; font-weight:700; }
-.gdp .gdp-chip.w { background:var(--win-bg); color:var(--gdp-good); border:1px solid var(--win-border); }
-.gdp .gdp-chip.l { background:var(--loss-bg); color:var(--gdp-bad); border:1px solid var(--loss-border); }
-.gdp .gdp-center { display:flex; flex-direction:column; align-items:center; gap:8px; flex:1 1 240px; text-align:center; }
-.gdp .gdp-kickoff { font-family:var(--font-cond); font-size:30px; font-weight:700; }
-.gdp .gdp-venue { font-size:13px; color:var(--gdp-muted); }
-.gdp .gdp-pills { display:flex; flex-wrap:wrap; justify-content:center; gap:6px; }
-.gdp .gdp-pill { padding:5px 10px; border-radius:999px; background:var(--gdp-surface2); border:1px solid var(--gdp-border); font-size:12px; }
-.gdp .gdp-proj { font-size:12px; color:var(--gdp-dim); }
-.gdp .gdp-verdicts { display:flex; flex-wrap:wrap; gap:14px; }
-.gdp .gdp-vcard { flex:1 1 280px; background:var(--gdp-surface); border:1px solid var(--gdp-border); border-radius:16px; padding:16px 18px; display:flex; flex-direction:column; gap:10px; }
-.gdp .gdp-vcard.tag-play { border-color:var(--win-border); }
-.gdp .gdp-vcard.tag-check { border-color:var(--loss-border); }
-.gdp .gdp-vhead { display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:700; letter-spacing:.06em; color:var(--gdp-muted); }
-.gdp .gdp-tag { font-size:11px; font-weight:700; letter-spacing:.06em; padding:3px 9px; border-radius:999px; }
-.gdp .gdp-tag.play { background:var(--win-bg); color:var(--gdp-good); }
-.gdp .gdp-tag.lean { background:var(--warn-bg); color:var(--gdp-amber); }
-.gdp .gdp-tag.check { background:var(--loss-bg); color:var(--gdp-bad); }
-.gdp .gdp-tag.pass { background:var(--line-2); color:var(--gdp-muted); }
-.gdp .gdp-pick { display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
-.gdp .gdp-pick-val { font-family:var(--font-cond); font-size:30px; font-weight:700; }
-.gdp .gdp-pick-price { font-size:13px; color:var(--gdp-muted); text-align:right; }
-.gdp .gdp-pick-price b { color:var(--gdp-text); font-size:15px; }
-.gdp .gdp-vgrid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; background:var(--gdp-surface2); border-radius:10px; padding:10px; font-size:13px; }
-.gdp .gdp-vgrid span { display:block; font-size:10px; color:var(--gdp-dim); letter-spacing:.05em; }
-.gdp .gdp-vgrid b { font-size:14px; font-weight:700; }
-.gdp .gdp-vfoot { display:flex; justify-content:space-between; font-size:12px; color:var(--gdp-muted); }
-.gdp .gdp-why { font-size:12.5px; line-height:1.4; color:var(--gdp-muted); border-top:1px solid var(--gdp-border); padding-top:10px; }
-.gdp .gdp-gate-note { font-size:12px; line-height:1.4; color:var(--gdp-amber); background:var(--warn-bg); border-radius:8px; padding:8px 10px; }
-.gdp .gdp-blend { display:flex; flex-wrap:wrap; align-items:center; gap:10px 20px; font-size:13px; color:var(--gdp-muted); }
-.gdp .gdp-blend b { color:var(--gdp-text); }
-.gdp .gdp-section-head { font-size:12px; font-weight:700; color:var(--gdp-muted); margin-bottom:12px; display:flex; justify-content:space-between; }
-.gdp .gdp-lm-tabs { display:flex; gap:4px; background:var(--gdp-surface2); padding:4px; border-radius:10px; margin-bottom:8px; width:fit-content; }
-.gdp .gdp-lm-tab { height:32px; padding:0 14px; border:0; border-radius:7px; background:transparent; color:var(--gdp-muted); font-size:13px; font-weight:600; cursor:pointer; font-family:inherit; }
-.gdp .gdp-lm-tab[aria-selected="true"] { background:var(--line); color:var(--gdp-text); }
-.gdp .gdp-lm-tab:disabled { opacity:.35; cursor:default; }
-.gdp .gdp-lm-drift { display:flex; align-items:center; justify-content:center; gap:12px; margin:2px 0 10px; }
-.gdp .gdp-lm-model-note { text-align:center; font-size:12px; color:var(--gdp-amber); margin-top:8px; }
-.gdp .gdp-lm-drift-team { display:flex; flex-direction:column; align-items:center; gap:4px; font-size:11px; font-weight:700; color:var(--gdp-dim); opacity:.4; transition:opacity .2s; }
-.gdp .gdp-lm-drift-team.gdp-lm-drift-favored { opacity:1; color:var(--gdp-text); }
-.gdp .gdp-lm-drift-team img { width:32px; height:32px; object-fit:contain; border-radius:8px; }
-.gdp .gdp-lm-drift-team.gdp-lm-drift-favored img { box-shadow:0 0 0 2px var(--gdp-good); border-radius:8px; }
-.gdp .gdp-lm-drift-arrow { display:flex; flex-direction:column; align-items:center; gap:2px; }
-.gdp .gdp-lm-drift-arrow #lmDriftArrow { color:var(--gdp-amber); font-size:20px; display:inline-block; }
-.gdp .gdp-lm-drift-arrow #lmDriftArrow.gdp-lm-drift-left { transform:scaleX(-1); }
-.gdp .gdp-lm-drift-arrow #lmDriftArrow.gdp-lm-drift-flat { color:var(--gdp-dim); font-size:16px; transform:none; }
-.gdp .gdp-lm-drift-label { font-size:11px; color:var(--gdp-muted); font-weight:600; }
-.gdp .gdp-lm-chart-wrap { position:relative; height:150px; }
-@media (max-width:480px) { .gdp .gdp-lm-chart-wrap { height:170px; } }
-.gdp .gdp-cols { display:flex; flex-wrap:wrap; gap:16px; align-items:flex-start; }
-.gdp .gdp-main { flex:999 1 560px; min-width:0; }
-.gdp .gdp-rail { flex:1 1 320px; min-width:0; }
-.gdp .gdp-notes { list-style:none; margin:0; padding:0; }
-.gdp .gdp-note { background:var(--gdp-surface2); border-left:3px solid var(--border-strong); border-radius:8px; padding:9px 12px; margin-bottom:8px; font-size:13px; line-height:1.45; }
-.gdp .gdp-note.fav-away { border-left-color:#6E9BFF; }
-.gdp .gdp-note.fav-home { border-left-color:#FF8A3D; }
-.gdp .gdp-note.sample { background:none; border-left-color:transparent; color:var(--gdp-dim); font-size:11px; padding:2px 12px; }
-.gdp .gdp-unit-row { display:grid; grid-template-columns:1fr 90px 1fr; align-items:center; gap:10px; background:var(--gdp-surface2); border-radius:10px; padding:10px 12px; margin-bottom:8px; font-size:13px; }
-.gdp .gdp-unit-row .edge { text-align:center; font-size:11px; font-weight:700; padding:3px 8px; border-radius:999px; background:var(--line-2); color:var(--gdp-muted); }
-.gdp .gdp-stat-row { display:grid; grid-template-columns:50px 1fr 110px 1fr 50px; align-items:center; gap:8px; margin-bottom:8px; font-size:13px; }
-.gdp .gdp-stat-bar { height:7px; background:var(--gdp-surface2); border-radius:4px; }
-.gdp .gdp-stat-bar > div { height:100%; border-radius:4px; }
-.gdp .gdp-form-games { display:flex; flex-direction:column; gap:6px; }
-.gdp .gdp-form-row { display:grid; grid-template-columns:26px 1fr 60px; gap:8px; background:var(--gdp-surface2); border-radius:8px; padding:6px 10px; font-size:13px; }
-.gdp .gdp-inj-row { display:grid; grid-template-columns:40px 1fr; gap:10px; background:var(--gdp-surface2); border-radius:8px; padding:8px 10px; margin-bottom:6px; font-size:13px; align-items:center; }
-.gdp .gdp-inj-status { font-size:10px; font-weight:700; text-align:center; padding:3px 0; border-radius:6px; }
-.gdp .gdp-inj-status.out, .gdp .gdp-inj-status.injured-reserve, .gdp .gdp-inj-status.suspended, .gdp .gdp-inj-status.suspension { background:var(--loss-bg); color:var(--gdp-bad); }
-.gdp .gdp-inj-status.questionable, .gdp .gdp-inj-status.doubtful, .gdp .gdp-inj-status.day-to-day, .gdp .gdp-inj-status.probable, .gdp .gdp-inj-status.game-time-decision { background:var(--warn-bg); color:var(--gdp-amber); }
-.gdp .gdp-inj-season { color:var(--gdp-dim); font-size:11.5px; margin-top:2px; }
-.gdp .gdp-sit-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-.gdp .gdp-sit-cell { background:var(--gdp-surface2); border-radius:10px; padding:10px 12px; }
-.gdp .gdp-sit-cell span { display:block; font-size:10px; color:var(--gdp-dim); letter-spacing:.05em; }
-.gdp .gdp-sit-cell b { font-size:14px; }
-.gdp .gdp-sit-rest { display:flex; align-items:center; gap:6px; }
-.gdp .gdp-sit-rest-logo { width:16px; height:16px; object-fit:contain; }
-.gdp .gdp-market { display:flex; flex-direction:column; gap:6px; margin-bottom:12px; }
-.gdp .gdp-market-sides { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-.gdp .gdp-market-side { background:var(--gdp-surface2); border:1px solid var(--gdp-border); border-radius:10px; padding:8px 10px; }
-.gdp .gdp-market-side.model { border-color:var(--gdp-good); }
-.gdp .gdp-market-side .price { font-size:16px; font-weight:700; float:right; }
-.gdp .gdp-market-side .sub { font-size:11px; color:var(--gdp-dim); }
-.gdp .nfl-bet-panel.game-card-details {
-  position:fixed; left:0; right:0; bottom:0; z-index:40;
-  margin:0 auto; max-width:1360px; width:100%; box-sizing:border-box;
-  background:var(--gdp-surface2); border:1px solid var(--line); border-bottom:0;
-  border-radius:16px 16px 0 0; padding:12px 14px;
-  box-shadow:0 -8px 24px rgba(var(--ink-rgb),0.17);
-}
-/* Below 768px, base.html swaps the top nav for a fixed .bottom-tab-bar
-   (z-index:100) pinned to the same bottom:0 edge — without this, that bar
-   paints over the lower half of this panel (the moneyline/spread chips
-   become untappable, which is exactly the "bottom isn't showing up on
-   mobile" bug this fixes). Stay pinned to that SAME bottom:0 edge (rather
-   than lifting the panel to sit above the tab bar with a guessed gap —
-   that left a visible dead strip of bare page background between the two
-   fixed elements, since the guess didn't match the tab bar's real
-   rendered height) and sit BELOW the tab bar's stacking order instead, so
-   the tab bar simply paints over this panel's own bottom padding — any
-   mismatch there is invisible (it's this panel's own background both
-   sides of the seam), not a gap. The extra bottom padding is sized to
-   clear the tab bar's content (badge icon + label + its own padding),
-   comfortably more than its ~58px measured height. */
-@media (max-width:768px) {
-  .gdp .nfl-bet-panel.game-card-details {
-    z-index: 90;
-    padding-bottom: calc(64px + env(safe-area-inset-bottom));
-  }
-}
-/* The fixed bar sits on top of the page rather than in normal flow, so the
-   page needs its own bottom padding or the bar covers the last section
-   (the chart-showing-through-the-bar bug this replaces) — applied only
-   when the bar actually renders (game.status not Final/Live), see below. */
-.gdp.gdp-has-bet-panel { padding-bottom: 140px; }
-.gdp .gdp-stat-row, .gdp .gdp-unit-row { min-width:0; }
-.gdp .gdp-stat-row > * { min-width:0; overflow-wrap:anywhere; }
+/* ── The story (final) ── */
+.gdh-proj { margin:4px 0 0; font-size:0.84rem; color:rgba(255,255,255,0.8); }
+.gdh-proj b { font-family:var(--font-display); font-stretch:70%; font-style:italic; font-weight:900; font-size:1.05rem; color:#fff; }
+.gdh-proj span { color:rgba(255,255,255,0.6); }
+.gdp .gdx-kicker { display:block; font-size:0.76rem; font-weight:700; color:var(--orange); margin-bottom:4px; }
+.gdp .gdx-story h2 { margin:0 0 12px; font-size:clamp(1.7rem, 6.5vw, 2.3rem); line-height:1; }
+.gdp .gdx-story ul { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+.gdp .gdx-story li { position:relative; padding-left:20px; font-size:0.9rem; line-height:1.45; }
+.gdp .gdx-story li::before { content:''; position:absolute; left:0; top:0.45em; width:10px; height:9px; background:var(--orange); transform:skewX(var(--slant)); }
+.gdp .gdx-more { display:inline-flex; align-items:center; min-height:40px; margin-top:6px; color:var(--orange); font-weight:800; font-size:0.84rem; }
+
+/* ── Live field: offense's own goal line on the left ── */
+.gdp .gdx-sit { display:flex; justify-content:space-between; align-items:baseline; gap:10px; }
+.gdp .gdx-sit > span:first-child > b { font-family:var(--font-display); font-stretch:62%; font-style:italic; font-weight:900; font-size:2rem; line-height:1; }
+.gdp .gdx-sit > span:first-child > span { font-size:0.9rem; color:var(--text-muted); }
+.gdp .gdx-field { display:grid; grid-template-columns:9% minmax(0, 1fr) 9%; height:76px; margin:12px 0 10px; }
+.gdp .gdx-field .ez { display:flex; align-items:center; justify-content:center; background:var(--away); color:var(--on-away); }
+.gdp .gdx-field .ez.home { background:var(--home); color:#fff; }
+.gdp .gdx-field .ez b { writing-mode:vertical-rl; transform:rotate(180deg); font-family:var(--font-display); font-stretch:62%; font-style:italic; font-weight:900; font-size:0.95rem; }
+.gdp .gdx-field .ez:last-child b { transform:none; }
+.gdp .gdx-field .turf { position:relative; background:repeating-linear-gradient(90deg, var(--border-strong) 0 1px, transparent 1px 10%), var(--surface-2); overflow:hidden; }
+.gdp .gdx-field .rz { position:absolute; top:0; bottom:0; left:80%; right:0; background:var(--loss-bg); }
+.gdp .gdx-field .yd { position:absolute; bottom:4px; transform:translateX(-50%); font-family:var(--font-display); font-stretch:75%; font-weight:900; font-size:0.72rem; color:var(--text-muted); }
+.gdp .gdx-field .drv { position:absolute; top:24px; height:14px; background:var(--away); opacity:0.3; transform:skewX(var(--slant)); }
+.gdp .gdx-field .drv.home { background:var(--home); }
+.gdp .gdx-field .los, .gdp .gdx-field .gain { position:absolute; top:0; bottom:0; width:3px; margin-left:-1px; }
+.gdp .gdx-field .los { background:var(--stat); }
+.gdp .gdx-field .gain { background:var(--gold); }
+.gdp .gdx-field .ball { position:absolute; top:22px; width:22px; height:14px; margin-left:-11px; border-radius:50%; background:#8B4A1C; box-shadow:0 0 0 2px var(--surface); }
+.gdp .gdx-field .ball::after { content:''; position:absolute; left:6px; right:6px; top:6px; height:2px; background:#fff; }
+.gdp .gdx-last { margin:0; font-size:0.82rem; line-height:1.45; color:var(--text-muted); }
+.gdp .gdx-last b { color:var(--text); }
+
+/* ── Drive chart ── */
+.gdp .gdx-drives { display:grid; }
+.gdp .gdx-dr { display:grid; grid-template-columns:3.6rem 2.8rem minmax(0, 1fr) 5.4rem; gap:4px 8px; align-items:center; padding:6px 0; border-top:1px solid var(--line); font-size:0.76rem; }
+.gdp .gdx-dr:first-child { border-top:0; }
+.gdp .gdx-dr .when { color:var(--text-muted); white-space:nowrap; }
+.gdp .gdx-dr .res { text-align:right; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--text-muted); }
+.gdp .gdx-dr .res.td { color:var(--win); }
+.gdp .gdx-dr .res.fg { color:var(--gold-text); }
+.gdp .gdx-dr .res.to { color:var(--loss); }
+.gdp .gdx-dr .res.live { color:var(--orange); }
+.gdp .gdx-dr .desc { display:none; }
+.gdp .gdx-dr.live { background:var(--orange-dim); }
+.gdp .gdx-track { position:relative; height:14px; background:repeating-linear-gradient(90deg, var(--line) 0 1px, transparent 1px 10%), var(--surface-2); }
+.gdp .gdx-track::after { content:''; position:absolute; top:0; bottom:0; left:80%; right:0; background:var(--loss-bg); }
+.gdp .gdx-track i { position:absolute; top:2px; bottom:2px; z-index:1; transform:skewX(var(--slant)); background:var(--border-strong); }
+.gdp .gdx-track i.td { background:var(--win); }
+.gdp .gdx-track i.fg { background:var(--gold); }
+.gdp .gdx-track i.to { background:var(--loss); }
+.gdp .gdx-track i.live { background:var(--orange); }
+.gdp .gdx-key { margin:10px 0 0; font-size:0.72rem; color:var(--text-muted); }
+.gdp .gdx-key i { display:inline-block; width:10px; height:10px; margin:0 4px 0 10px; vertical-align:-1px; transform:skewX(var(--slant)); background:var(--border-strong); }
+.gdp .gdx-key i:first-child { margin-left:0; }
+.gdp .gdx-key i.td { background:var(--win); } .gdp .gdx-key i.fg { background:var(--gold); } .gdp .gdx-key i.to { background:var(--loss); }
+
+/* ── Win probability swings ── */
+.gdp .gdx-mk { position:absolute; z-index:1; width:20px; height:20px; margin:-10px 0 0 -10px; display:flex; align-items:center; justify-content:center;
+               border-radius:50%; background:var(--ink); color:var(--on-ink); box-shadow:0 0 0 2px var(--surface); font-size:0.7rem; font-weight:800; }
+.gdp .gdx-moments { list-style:none; margin:14px 0 0; padding:0; display:grid; gap:10px; }
+.gdp .gdx-moments li { display:grid; grid-template-columns:22px minmax(0, 1fr); gap:10px; font-size:0.84rem; line-height:1.4; }
+.gdp .gdx-moments .n { display:flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%; background:var(--ink); color:var(--on-ink); font-size:0.72rem; font-weight:800; }
+.gdp .gdx-moments small { display:block; margin-top:2px; font-size:0.8rem; color:var(--text-muted); }
+
+/* ── Fantasy ── */
+.gdp .gdx-stake { padding:0 0 12px; margin-bottom:4px; border-bottom:1px solid var(--line); }
+.gdp .gdx-stake + .gdx-stake { padding-top:12px; }
+.gdp .gdx-stake-head { display:flex; justify-content:space-between; gap:10px; font-size:0.8rem; }
+.gdp .gdx-stake-head span:last-child { color:var(--text-muted); white-space:nowrap; }
+.gdp .gdx-h2h { margin:8px 0; height:28px; }
+.gdp .gdx-h2h .a { background:var(--orange); color:#fff; }
+.gdp .gdx-h2h .b { background:var(--ink); color:var(--on-ink); justify-content:flex-end; }
+.gdp .gdx-h2h.solo .a, .gdp .gdx-h2h.solo .b { width:100% !important; }
+.gdp .gdx-stake p { margin:0; font-size:0.82rem; line-height:1.45; color:var(--text-muted); }
+.gdp .gdx-pl { display:grid; grid-template-columns:minmax(0, 1fr) 6.5rem 3.4rem; gap:4px 12px; align-items:center; padding:9px 0; border-top:1px solid var(--line); }
+.gdp .gdx-stake + .gdx-pl, .gdp #gdFlist .gdx-pl:first-child { border-top:0; }
+.gdp .gdx-pl .who { min-width:0; }
+.gdp .gdx-pl .nm { font-weight:700; margin-right:4px; }
+.gdp .gdx-pl small { display:block; margin-top:3px; font-size:0.74rem; color:var(--text-muted); }
+.gdp .gdx-pl small .gdp-side { font-size:0.66rem; padding:2px 5px; }
+.gdp .gdx-tag { display:inline-block; margin-right:4px; padding:2px 5px; vertical-align:1px; transform:skewX(var(--slant)); font-family:var(--font-display); font-stretch:75%; font-style:italic; font-weight:900; font-size:0.68rem; line-height:1; }
+.gdp .gdx-tag.you { background:var(--orange); color:#fff; }
+.gdp .gdx-tag.opp { background:var(--ink); color:var(--on-ink); }
+.gdp .gdx-tag.bench { background:none; box-shadow:inset 0 0 0 1px var(--border-strong); color:var(--text-muted); }
+.gdp .gdx-bar { position:relative; height:10px; background:var(--line-2); transform:skewX(var(--slant)); }
+.gdp .gdx-bar i { position:absolute; left:0; top:0; bottom:0; }
+.gdp .gdx-bar .rng { background:var(--border-strong); }
+.gdp .gdx-bar .fin { background:repeating-linear-gradient(90deg, var(--border-strong) 0 3px, transparent 3px 6px); }
+.gdp .gdx-bar .act { background:var(--navy-2); }
+.gdp .gdx-bar .act.up { background:var(--win); }
+.gdp .gdx-bar .pj { position:absolute; top:-3px; bottom:-3px; width:3px; margin-left:-1px; background:var(--orange); }
+.gdp .gdx-pl .pts { text-align:right; font-family:var(--font-display); font-stretch:62%; font-style:italic; font-weight:900; font-size:1.5rem; line-height:1; }
+.gdp .gdx-pl .pts small { margin-top:2px; font:400 0.68rem var(--font-body); white-space:nowrap; }
+.gdp .gdx-pl .why { grid-column:1 / -1; margin:2px 0 0; font-size:0.76rem; line-height:1.4; color:var(--text-muted); }
+.gdp .gdx-pl .why b { color:var(--text); }
+.gdp .gdx-all { display:block; margin:10px 0 0; min-height:40px; padding:0 14px; background:none; border:1px solid var(--border-strong); border-radius:3px; color:var(--text); font-size:0.82rem; }
+.gdp .gdx-all:hover { background:var(--surface-2); transform:none; box-shadow:none; }
+
 @media (max-width:900px) { .gdp .gdp-cols { flex-direction:column; align-items:stretch; } .gdp .gdp-cols > * { flex-basis:auto; } }
-@media (max-width:600px) { .gdp { padding-left:0 !important; padding-right:0 !important; } .gdp .gdp-card { padding:14px; border-radius:var(--radius); } .gdp svg, .gdp canvas, .gdp img { max-width:100%; } .gdp .gdp-main, .gdp .gdp-card { min-width:0; } }
-@media (max-width:768px) {
-  /* Panel grew by its own extra bottom padding (above) rather than being
-     lifted — match that same growth here so the page's last section still
-     ends above the panel instead of under it. */
-  .gdp.gdp-has-bet-panel { padding-bottom: calc(140px + 64px + env(safe-area-inset-bottom)); }
-}
 @media (max-width:480px) {
-  .gdp .gdp-stat-row { grid-template-columns:40px 1fr 72px 1fr 40px; font-size:12px; }
-  .gdp .gdp-unit-row { grid-template-columns:1fr 64px 1fr; font-size:12px; }
+  .gdp .gdp-play-when { flex-basis:56px; }
+  .gdp .gdp-plays li { padding:10px 14px; gap:10px; }
+  .gdp .gdp-stat-row { grid-template-columns:2.6rem minmax(0, 1fr) 5.4rem minmax(0, 1fr) 2.6rem; gap:6px; }
+  .gdp .gdp-unit-row { grid-template-columns:minmax(0, 1fr) 4.4rem minmax(0, 1fr); gap:8px; font-size:0.8rem; }
+  .gdp .gdp-pick-val { font-size:2.1rem; }
 }
+.gdp svg, .gdp canvas, .gdp img { max-width:100%; }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="gdp{% if game and game.status not in ('Final', 'Live') %} gdp-has-bet-panel{% endif %}">
+<div class="gdp{{ ' gdp-all' if subnav_sport != 'NFL' }}">
 
-  <div class="gdp-topbar">
-    <div>
-      <a class="gdp-back" href="{{ url_for(schedule_endpoint) }}">← All games</a>
-      <span class="gdp-week">{{ detail.game.league }}{% if week %} · Week {{ week }}{% endif %}</span>
+  {# ── Broadcast band: kickoff (or score), scorebug, section tabs ──────── #}
+  {% set _scored = game and game.status in ('Live', 'Final') and game.away.score is not none and game.home.score is not none %}
+  {% set dk = detail.draftkings %}
+  <header class="gdh">
+    <div class="gdh-top">
+      <a href="{{ url_for(schedule_endpoint) }}">← All games</a>
+      <span>{{ detail.game.league }}{% if week %} · Week {{ week }}{% endif %}{% if detail.game.kickoff_utc %} · <span data-utc="{{ detail.game.kickoff_utc }}" data-fmt="date"></span>{% endif %}</span>
     </div>
-    <div class="gdp-refresh">
-      {% if odds_last_fetch %}DraftKings odds as of {{ odds_last_fetch | fmt('%-I:%M%p') | lower }}{% endif %}
-      <button type="button" onclick="location.reload()">Refresh</button>
-    </div>
-  </div>
-
-  {# ── Hero ───────────────────────────────────────────────────────────── #}
-  <h1 class="sr-only">{{ detail.teams.away.name }} at {{ detail.teams.home.name }}</h1>
-  <div class="gdp-card gdp-hero">
-    <div class="gdp-team away">
-      <div class="gdp-badge away">{% if detail.teams.away.logo_url %}<img src="{{ detail.teams.away.logo_url }}" alt="{{ detail.teams.away.abbr }}" loading="lazy" onerror="this.classList.add('gdp-badge-hidden')">{% endif %}<span>{{ detail.teams.away.abbr }}</span></div>
+    <h1 class="sr-only">{{ detail.teams.away.name }} at {{ detail.teams.home.name }}</h1>
+    <div class="gdh-body">
       <div>
-        <div class="gdp-team-name">{{ detail.teams.away.name }}</div>
-        <div class="gdp-team-sub">{{ detail.teams.away.wins }}–{{ detail.teams.away.losses }}{% if detail.teams.away.split_label %} · {{ detail.teams.away.split_w }}–{{ detail.teams.away.split_l }} {{ detail.teams.away.split_label }}{% endif %}</div>
-        <div class="gdp-l5">{% for r in detail.teams.away.form %}<span class="gdp-chip {{ 'w' if r == 'W' else 'l' }}">{{ r }}</span>{% endfor %}</div>
+        <div class="gdh-when">
+          {% if _scored %}
+            {% if game.status == 'Live' %}
+            <span class="gd-livedot">Live</span>
+            {% if game.inning_info or game.live_clock %}<span class="gdh-time sm">{{ game.inning_info or game.live_clock }}</span>{% endif %}
+            {% if game.bases %}
+            <div class="hub-diamond" role="img" aria-label="Runners on base">
+              <span class="hub-diamond-base b2{{ ' on' if game.bases.second }}"></span>
+              <span class="hub-diamond-base b3{{ ' on' if game.bases.third }}"></span>
+              <span class="hub-diamond-base b1{{ ' on' if game.bases.first }}"></span>
+            </div>
+            <div class="hub-count mono">{% if game.bases.balls is not none %}<span>B {{ game.bases.balls }}</span><span>S {{ game.bases.strikes }}</span>{% endif %}<span>O {{ game.bases.outs }}</span></div>
+            {% endif %}
+            {% else %}
+            <span class="gdh-time">Final</span>
+            {% endif %}
+          {% else %}
+          <span class="gdh-time" data-utc="{{ detail.game.kickoff_utc }}">—</span>
+          {% endif %}
+        </div>
+        <p class="gdh-venue">{{ detail.game.venue }}{% if detail.game.weather %} · {{ detail.game.weather.temp }}°F{% if detail.game.weather.gust_mph %}, gusts {{ detail.game.weather.gust_mph }} mph{% endif %}{% if detail.game.weather.precip_pct %}, {{ detail.game.weather.precip_pct }}% rain{% endif %}{% endif %}</p>
+        {% if proj_score and not _scored %}<p class="gdh-proj">DraftKings projects <b>{{ detail.teams.away.abbr }} {{ '%g' | format(proj_score.away | round(1)) }}</b>, <b>{{ detail.teams.home.abbr }} {{ '%g' | format(proj_score.home | round(1)) }}</b><span> · total {{ '%g' | format(proj_score.total) }}</span></p>{% endif %}
       </div>
-    </div>
 
-    <div class="gdp-center">
-      {% if game and game.status in ('Live', 'Final') and game.away.score is not none and game.home.score is not none %}
-      <span class="gdp-live-badge">{% if game.status == 'Live' %}<span class="gdp-live-dot"></span>Live{% else %}Final{% endif %}</span>
-      <div class="gdp-score">
-        <span class="{{ 'lead' if game.away.score | int > game.home.score | int else 'trail' }}">{{ game.away.score }}</span>
-        <span class="gdp-score-sep">–</span>
-        <span class="{{ 'lead' if game.home.score | int > game.away.score | int else 'trail' }}">{{ game.home.score }}</span>
+      <div class="gdh-bug">
+        {% if not _scored %}<div class="gdh-cols" aria-hidden="true"><span>Spread</span><span>ML</span></div>{% endif %}
+        {% for side in ('away', 'home') %}
+        {% set t = detail.teams[side] %}
+        {% set other = 'home' if side == 'away' else 'away' %}
+        <div class="gdh-row {{ side }}{% if _scored %} {{ 'lead' if game[side].score | int >= game[other].score | int else 'trail' }}{% endif %}">
+          <span class="gdh-logo">{% if t.logo_url %}<img src="{{ t.logo_url }}" alt="" loading="lazy" onerror="this.classList.add('gdp-badge-hidden')">{% endif %}<span>{{ t.abbr }}</span></span>
+          <span class="gdh-name">
+            <b>{{ t.name }}</b>
+            <small><span>{{ t.wins }}–{{ t.losses }}{% if t.split_label %} · {{ t.split_w }}–{{ t.split_l }} {{ t.split_label | lower }}{% endif %}</span>
+              {% if t.form %}<span class="gdh-form" title="Last {{ t.form | length }}: {{ t.form | join(' ') }}">{% for r in t.form %}<i class="{{ 'w' if r == 'W' else 'l' }}">{{ r }}</i>{% endfor %}</span>{% endif %}</small>
+          </span>
+          {% if _scored %}
+          <span class="gdh-score">{{ game[side].score }}</span>
+          {% else %}
+          {% set sp = dk.spread[side].line %}
+          {% set ml = dk.moneyline[side].price %}
+          <span class="gdh-num{{ ' none' if sp is none }}">{% if sp is none %}–{% elif sp == 0 %}PK{% else %}{{ '%+g' | format(sp) }}{% endif %}</span>
+          <span class="gdh-num{{ ' none' if ml is none }}">{% if ml is none %}–{% else %}{{ '+' if ml > 0 }}{{ ml }}{% endif %}</span>
+          {% endif %}
+        </div>
+        {% endfor %}
       </div>
-      {% if game.status == 'Live' and (game.inning_info or game.live_clock) %}<div class="gdp-clock">{{ game.inning_info or game.live_clock }}</div>{% endif %}
-      {% if game.status == 'Live' and game.bases %}
-      <div class="hub-diamond" role="img" aria-label="Runners on base">
-        <span class="hub-diamond-base b2{{ ' on' if game.bases.second }}"></span>
-        <span class="hub-diamond-base b3{{ ' on' if game.bases.third }}"></span>
-        <span class="hub-diamond-base b1{{ ' on' if game.bases.first }}"></span>
-      </div>
-      <div class="hub-count mono">{% if game.bases.balls is not none %}<span>B {{ game.bases.balls }}</span><span>S {{ game.bases.strikes }}</span>{% endif %}<span>O {{ game.bases.outs }}</span></div>
-      {% endif %}
-      {% else %}
-      <div class="gdp-kickoff game-time" data-utc="{{ detail.game.kickoff_utc }}">—</div>
-      {% endif %}
-      <div class="gdp-venue">{{ detail.game.venue }}{% if detail.game.weather %} · {{ detail.game.weather.temp }}°F{% if detail.game.weather.gust_mph %} · Gust {{ detail.game.weather.gust_mph }}mph{% endif %}{% if detail.game.weather.precip_pct %} · {{ detail.game.weather.precip_pct }}% rain{% endif %}{% endif %}</div>
-      <div class="gdp-pills">
-        {% if detail.draftkings.spread.home.line is not none %}<span class="gdp-pill">{{ detail.teams.home.abbr }} {{ detail.draftkings.spread.home.line }}</span>{% endif %}
-        {% if detail.draftkings.moneyline.away.price is not none %}<span class="gdp-pill">{{ detail.teams.away.abbr }} {{ '+' if detail.draftkings.moneyline.away.price > 0 }}{{ detail.draftkings.moneyline.away.price }} · {{ detail.teams.home.abbr }} {{ detail.draftkings.moneyline.home.price }}</span>{% endif %}
-      </div>
-    </div>
-
-    <div class="gdp-team home">
-      <div>
-        <div class="gdp-team-name">{{ detail.teams.home.name }}</div>
-        <div class="gdp-team-sub">{{ detail.teams.home.wins }}–{{ detail.teams.home.losses }}{% if detail.teams.home.split_label %} · {{ detail.teams.home.split_w }}–{{ detail.teams.home.split_l }} {{ detail.teams.home.split_label }}{% endif %}</div>
-        <div class="gdp-l5 home">{% for r in detail.teams.home.form %}<span class="gdp-chip {{ 'w' if r == 'W' else 'l' }}">{{ r }}</span>{% endfor %}</div>
-      </div>
-      <div class="gdp-badge home">{% if detail.teams.home.logo_url %}<img src="{{ detail.teams.home.logo_url }}" alt="{{ detail.teams.home.abbr }}" loading="lazy" onerror="this.classList.add('gdp-badge-hidden')">{% endif %}<span>{{ detail.teams.home.abbr }}</span></div>
     </div>
 
     {% set gx = game_center_extras(game) %}
     {% if gx.linescore %}
-    <div class="hub-linescore-wrap gdp-hero-linescore">
+    <div class="hub-linescore-wrap">
     <table class="hub-linescore">
       <thead><tr><th scope="col">Team</th>{% for p in gx.linescore.periods %}<th scope="col">{{ p.label }}</th>{% endfor %}{% if gx.linescore.rhe %}<th scope="col" class="tot">R</th><th scope="col">H</th><th scope="col">E</th>{% else %}<th scope="col" class="tot">T</th>{% endif %}</tr></thead>
       <tbody>
@@ -315,40 +446,46 @@
     </table>
     </div>
     {% endif %}
-  </div>
 
-  {# ── Section tabs — Gamecast shows the whole page (plus the live
-       cards below once a game starts); the others filter to their own
-       cards via data-gtab. Box score / Play-by-play come from
+    <div class="gdh-odds">
+      <span>{% if odds_last_fetch %}DraftKings odds as of {{ odds_last_fetch | fmt('%-I:%M%p') | lower }}{% endif %}</span>
+      <button type="button" onclick="location.reload()">Refresh</button>
+    </div>
+
+    {# Section tabs — Gamecast shows the whole page (plus the live cards
+       below once a game starts); the others filter to their own cards via
+       data-gtab. Box score / Play-by-play come from
        /api/game/<sport>/<id>/feed (game_feed.py) and only exist once the
        game is Live or Final. #}
-  {% set _has_feed = game and game.status in ('Live', 'Final') %}
-  <nav class="gdp-tabs" aria-label="Game sections" id="gdpTabs">
-    <button type="button" data-tab="gamecast" aria-current="page">Gamecast</button>
-    {% if _has_feed %}<button type="button" data-tab="box">Box score</button>
-    <button type="button" data-tab="pbp">Play-by-play</button>{% endif %}
-    <button type="button" data-tab="matchup">Matchup</button>
-    <button type="button" data-tab="odds">Odds &amp; model</button>
-  </nav>
+    {% set _has_feed = game and game.status in ('Live', 'Final') %}
+    <nav class="gdp-tabs" aria-label="Game sections" id="gdpTabs">
+      <button type="button" data-tab="gamecast" aria-current="page">Gamecast</button>
+      {% if _has_feed %}<button type="button" data-tab="box">Box score</button>
+      <button type="button" data-tab="pbp">Play-by-play</button>{% endif %}
+      <button type="button" data-tab="matchup">Matchup</button>
+      <button type="button" data-tab="odds">Odds &amp; model</button>
+    </nav>
+  </header>
 
   {# ── Verdict cards ─────────────────────────────────────────────────────── #}
   {% if detail.verdicts %}
   <div class="gdp-verdicts" data-gtab="odds">
     {% for v in detail.verdicts %}
+    {% set _flag = {'PLAY': 'green', 'LEAN': 'gold', 'CHECK': 'red'}.get(v.tag, 'mute') %}
     <div class="gdp-vcard tag-{{ v.tag | lower }}">
-      <div class="gdp-vhead"><span>{{ v.market }}</span><span class="gdp-tag {{ v.tag | lower }}">{{ v.tag }}</span></div>
+      <div class="gdp-vhead"><span>{{ v.market | capitalize }}</span><span class="gd-flag {{ _flag }}"><b>{{ v.tag | capitalize }}</b></span></div>
       <div class="gdp-pick">
-        <span class="gdp-pick-val" style="color:{{ 'var(--gold-text)' if v.tag == 'CHECK' else 'var(--stat-text)' }}">{{ v.pick }}</span>
+        <span class="gdp-pick-val{{ ' check' if v.tag == 'CHECK' }}">{{ v.pick }}</span>
         <span class="gdp-pick-price">DraftKings <b>{{ '+' if v.price > 0 }}{{ v.price }}</b></span>
       </div>
-      <div class="gdp-vgrid">
-        <div><span>MARKET</span><b>{{ v.mkt }}</b></div>
-        <div><span>MODEL</span><b>{{ v.model }}</b></div>
-        <div><span>EDGE</span><b style="color:var(--gdp-good)">{{ v.edge }}</b></div>
-      </div>
-      <div class="gdp-vfoot"><span>EV <b style="color:var(--gdp-text)">{{ v.ev }}</b> · ¼ Kelly <b style="color:var(--gdp-text)">{{ v.kelly }}</b></span></div>
-      <div class="gdp-why">{{ v.why }}</div>
-      {% if v.gate_note %}<div class="gdp-gate-note">⚠ {{ v.gate_note }}</div>{% endif %}
+      <dl class="gdp-vgrid">
+        <div><dt>Market</dt><dd>{{ v.mkt }}</dd></div>
+        <div><dt>Model</dt><dd>{{ v.model }}</dd></div>
+        <div><dt>Edge</dt><dd class="good">{{ v.edge }}</dd></div>
+      </dl>
+      <div class="gdp-vfoot">EV <b>{{ v.ev }}</b> · ¼ Kelly <b>{{ v.kelly }}</b></div>
+      <p class="gdp-why">{{ v.why }}</p>
+      {% if v.gate_note %}<p class="gdp-gate-note">{{ v.gate_note }}</p>{% endif %}
     </div>
     {% endfor %}
   </div>
@@ -356,34 +493,46 @@
 
   {# ── Blend strip ───────────────────────────────────────────────────────── #}
   {% if detail.model.p_team_home is not none and detail.model.p_player_home is not none %}
+  {% set _ph = detail.model.p_blend_home * 100 %}
+  {% set _ats = detail.model.ats_record_when_edge %}
   <div class="gdp-card gdp-blend" data-gtab="odds">
-    <span style="font-size:11px;font-weight:700;letter-spacing:.07em;color:var(--gdp-dim)">{{ detail.teams.home.abbr }} WIN PROB</span>
-    <span>Team <b>{{ (detail.model.p_team_home * 100) | round(1) }}%</b></span>
-    <span>Player <b>{{ (detail.model.p_player_home * 100) | round(1) }}%</b></span>
-    <span>→ Blended <b>{{ (detail.model.p_blend_home * 100) | round(1) }}%</b></span>
-    {% if detail.draftkings.novig_home is not none %}<span>DraftKings no-vig <b>{{ detail.draftkings.novig_home }}%</b></span>{% endif %}
-    {% if detail.model.ats_record_when_edge %}<span style="margin-left:auto">ATS when edge ≥ {{ detail.model.ats_record_when_edge.threshold_pts }}: <b>{{ detail.model.ats_record_when_edge.w }}–{{ detail.model.ats_record_when_edge.l }} ({{ detail.model.ats_record_when_edge.pct }}%)</b></span>{% endif %}
+    <div class="gdp-section-head"><span>Model win chance</span>{% if _ats %}<span>Spread edges of {{ _ats.threshold_pts }}+: {{ _ats.w }}–{{ _ats.l }}</span>{% endif %}</div>
+    <div class="gd-h2h gdp-h2h" role="img" aria-label="{{ detail.teams.away.abbr }} {{ (100 - _ph) | round | int }}%, {{ detail.teams.home.abbr }} {{ _ph | round | int }}%">
+      <span class="a" style="width:{{ 100 - _ph }}%"><b>{{ detail.teams.away.abbr }} {{ (100 - _ph) | round | int }}%</b></span>
+      <span class="b" style="width:{{ _ph }}%"><b>{{ detail.teams.home.abbr }} {{ _ph | round | int }}%</b></span>
+    </div>
+    <p class="gdp-blend-key">{{ detail.teams.home.abbr }}: team model <b>{{ (detail.model.p_team_home * 100) | round(1) }}%</b>, player model <b>{{ (detail.model.p_player_home * 100) | round(1) }}%</b>, blended <b>{{ _ph | round(1) }}%</b>{% if detail.draftkings.novig_home is not none %}. DraftKings, vig removed: <b>{{ detail.draftkings.novig_home }}%</b>{% endif %}.</p>
   </div>
   {% endif %}
 
-  {% if subnav_sport == 'NFL' and game %}
-  <div class="gdp-card gd-ingame" id="gdMine" hidden>
-    <div class="gdp-section-head"><span>Your fantasy players</span><a href="{{ url_for('nfl_start_sit') }}">Start/Sit</a></div>
-    <ul id="gdMineList"></ul>
+  {% set _football = subnav_sport in ('NFL', 'CFB') %}
+  {% if _has_feed %}
+  {# ── Final: the story — ESPN's recap headline, then how it went vs the line #}
+  <div data-gtab="gamecast" class="gdp-card gdx-story" id="gdStory" hidden>
+    <span class="gdx-kicker">How it went</span>
+    <h2 id="gdStoryHead"></h2>
+    <ul id="gdStoryFacts"></ul>
+    <a class="gdx-more" id="gdStoryLink" href="#" target="_blank" rel="noopener" hidden>ESPN's recap</a>
   </div>
-  <script>
-  fetch('{{ url_for('api_fantasy_game', game_id=game.game_id) }}').then(function (r) { return r.json(); }).then(function (d) {
-      if (!d.players || !d.players.length) return;
-      function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
-      document.getElementById('gdMineList').innerHTML = d.players.map(function (p) {
-          return '<li><span class="who"><b>' + esc(p.name) + '</b> ' + esc(p.pos) + ', ' + esc(p.team)
-               + (p.injury ? ' <span class="gd-tag gold">' + esc(p.injury) + '</span>' : '')
-               + '<small>' + esc(p.fantasy_team) + (p.starting ? ' · starting' : ' · bench') + '</small></span>'
-               + '<span class="pts">' + (p.pts != null ? esc(p.pts) + '<small>of ' + esc(p.proj) + '</small>' : esc(p.proj) + '<small>proj</small>') + '</span></li>';
-      }).join('');
-      document.getElementById('gdMine').hidden = false;
-  }).catch(function () {});
-  </script>
+  {% if _football and game.status == 'Live' %}
+  {# ── Live: the field — ball spot, line of scrimmage, line to gain #}
+  <div data-gtab="gamecast" class="gdp-card gdx-live" id="gdField" hidden>
+    <div class="gdx-sit"><span><b id="gdSitDown"></b> <span id="gdSitSpot"></span></span><span class="gdx-sit-team" id="gdSitTeam"></span></div>
+    <div class="gdx-field" id="gdFieldGfx" role="img"></div>
+    <p class="gdx-last" id="gdSitLast"></p>
+  </div>
+  {% endif %}
+  {% endif %}
+
+  {% if subnav_sport == 'NFL' and game %}
+  {# ── Fantasy: everyone worth a start in this game, yours and your
+       opponent's flagged, and what the game means for each matchup #}
+  <div data-gtab="gamecast" class="gdp-card" id="gdFantasy" hidden>
+    <div class="gdp-section-head"><span>Fantasy</span><span id="gdFantasyNote"></span></div>
+    <div id="gdStakes"></div>
+    <div id="gdFlist"></div>
+    <button type="button" class="gdx-all" id="gdFall" hidden></button>
+  </div>
   {% endif %}
 
   <div class="gdp-cols">
@@ -392,20 +541,29 @@
       {% if _has_feed %}
       {# ── Live cards, filled from the feed endpoint (see script below) #}
       <div data-gtab="gamecast" class="gdp-card" id="gdpWp" hidden>
-        <div class="gdp-wp-head"><span class="gdp-team-name" style="font-size:24px;">Win probability</span><span id="gdpWpNow" class="small"></span></div>
+        <div class="gdp-wp-head"><span class="gdp-h">Win probability</span><span id="gdpWpNow" class="small"></span></div>
         <div class="gdp-wp-chart"><span class="gdp-wp-axis top">{{ detail.teams.home.abbr }}</span><span class="gdp-wp-axis bot">{{ detail.teams.away.abbr }}</span>
           <svg id="gdpWpSvg" role="img" aria-label="{{ detail.teams.home.abbr }} win probability over the game" viewBox="0 0 800 200" preserveAspectRatio="none" width="100%" height="200"></svg></div>
         <div id="gdpWpMarks" class="gdp-wp-marks mono"></div>
+        <ol class="gdx-moments" id="gdpMoments"></ol>
       </div>
+      {% if _football %}
+      {# ── Drive chart: every drive from its start to where it ended #}
+      <div data-gtab="gamecast" class="gdp-card" id="gdDrives" hidden>
+        <div class="gdp-section-head"><span>Drives</span><span>Own goal line to end zone</span></div>
+        <div class="gdx-drives" id="gdDriveList"></div>
+        <p class="gdx-key"><i class="td"></i>Touchdown <i class="fg"></i>Field goal <i class="to"></i>Turnover <i class="other"></i>Punt, downs or clock</p>
+      </div>
+      {% endif %}
       {% if subnav_sport == 'MLB' and game.status == 'Live' %}
       <div data-gtab="gamecast" class="gdp-card" id="gdpAtBat" hidden>
-        <span class="gdp-team-name" style="font-size:24px;">At the plate</span>
+        <span class="gdp-h">At the plate</span>
         <div class="gdp-atbat">
           <div class="gdp-zone" id="gdpZone" role="img" aria-label="Pitch locations this at-bat"><span class="gdp-zone-box"></span></div>
           <div class="gdp-atbat-info">
             <div class="gdp-atbat-who">
-              <div class="gdp-sit-cell"><span id="gdpBatTeam">BATTING</span><b id="gdpBatter"></b><div class="mono small" id="gdpBatLine"></div></div>
-              <div class="gdp-sit-cell"><span id="gdpPitTeam">PITCHING</span><b id="gdpPitcher"></b><div class="mono small" id="gdpPitLine"></div></div>
+              <div class="gdp-sit-cell"><span id="gdpBatTeam">Batting</span><b id="gdpBatter"></b><div class="mono small" id="gdpBatLine"></div></div>
+              <div class="gdp-sit-cell"><span id="gdpPitTeam">Pitching</span><b id="gdpPitcher"></b><div class="mono small" id="gdpPitLine"></div></div>
             </div>
             <ol class="gdp-pitches" id="gdpPitches"></ol>
           </div>
@@ -413,13 +571,13 @@
       </div>
       {% endif %}
       <div data-gtab="gamecast" class="gdp-card" id="gdpRecent" hidden style="padding:0; overflow:hidden;">
-        <div class="hub-rail-head"><span class="gdp-team-name" style="font-size:24px;">Recent plays</span><a href="#pbp" data-goto="pbp">Full play-by-play</a></div>
+        <div class="hub-rail-head"><span class="gdp-h">Recent plays</span><a href="#pbp" data-goto="pbp">Full play-by-play</a></div>
         <ol class="gdp-plays" id="gdpRecentList"></ol>
       </div>
       <div data-gtab="box" class="gdp-card" id="gdpBox"><div class="gdp-section-head"><span>{{ 'Live box score' if game.status == 'Live' else 'Box score' }}</span></div><div id="gdpBoxBody" class="small">Loading…</div></div>
       <div data-gtab="pbp" class="gdp-card" id="gdpPbp" style="padding:0; overflow:hidden;">
-        <div class="hub-rail-head"><span class="gdp-team-name" style="font-size:24px;">Play-by-play</span><label class="small"><input type="checkbox" id="gdpScoringOnly"> Scoring plays only</label></div>
-        <ol class="gdp-plays" id="gdpPbpList"><li class="small" style="padding:12px 20px;">Loading…</li></ol>
+        <div class="hub-rail-head"><span class="gdp-h">Play-by-play</span><label class="small"><input type="checkbox" id="gdpScoringOnly"> Scoring plays only</label></div>
+        <ol class="gdp-plays" id="gdpPbpList"><li class="small">Loading…</li></ol>
       </div>
       {% endif %}
 
@@ -449,8 +607,8 @@
 
       {# ── Matchup notes (rule-based commentary; context, not picks) ──── #}
       {% if detail.notes %}
-      <div data-gtab="matchup" class="gdp-card">
-        <div class="gdp-section-head"><span>Matchup notes</span><span>Auto-generated · context, not picks</span></div>
+      <div data-gtab="matchup{{ ' gamecast' if not _has_feed }}" class="gdp-card">
+        <div class="gdp-section-head"><span>Matchup notes</span><span>Context, not picks</span></div>
         <ul class="gdp-notes">
         {% for n in detail.notes %}
           {# Border = whose favor the note cuts toward (away blue / home orange); neutral grey otherwise. #}
@@ -470,10 +628,11 @@
       <div data-gtab="matchup" class="gdp-card">
         <div class="gdp-section-head"><span>Where the game is won</span><span>League rank of {{ detail.stats[0].n_teams if detail.stats else '' }}</span></div>
         {% for u in detail.matchups %}
+        {% set _es = 'away' if u.edge == detail.teams.away.abbr else ('home' if u.edge == detail.teams.home.abbr else '') %}
         <div class="gdp-unit-row">
-          <div>{{ u.off_team }} {{ u.off_unit }} <b>#{{ u.off_rank }}</b><br><span style="color:var(--gdp-dim);font-size:11px">{{ u.off_stat }}</span></div>
-          <div class="edge">{{ u.edge }}</div>
-          <div style="text-align:right">{{ u.def_team }} {{ u.def_unit }} <b>#{{ u.def_rank }}</b><br><span style="color:var(--gdp-dim);font-size:11px">{{ u.def_stat }}</span></div>
+          <div>{{ u.off_team }} {{ u.off_unit | lower }} <span class="rk">#{{ u.off_rank }}</span><small>{{ u.off_stat }}</small></div>
+          <div class="edge"><span class="gdp-side {{ _es }}"><b>{{ (u.edge ~ ' edge') if _es else 'Even' }}</b></span></div>
+          <div style="text-align:right">{{ u.def_team }} {{ u.def_unit | lower }} <span class="rk">#{{ u.def_rank }}</span><small>{{ u.def_stat }}</small></div>
         </div>
         {% endfor %}
       </div>
@@ -483,15 +642,15 @@
       {% if detail.stats %}
       <div data-gtab="matchup" class="gdp-card">
         <div class="gdp-section-head"><span>Team comparison</span><span>of {{ detail.stats[0].n_teams }}</span></div>
-        <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;margin-bottom:8px;"><span style="color:var(--stat)">{{ detail.teams.away.abbr }}</span><span style="color:var(--orange)">{{ detail.teams.home.abbr }}</span></div>
+        <div class="gdp-cmp-key"><span class="gdp-side away"><b>{{ detail.teams.away.abbr }}</b></span><span class="gdp-side home"><b>{{ detail.teams.home.abbr }}</b></span></div>
         {% for s in detail.stats %}
         {% set n = s.n_teams %}
-        <div class="gdp-stat-row">
-          <span style="font-weight:{{ 700 if s.away.rank < s.home.rank else 400 }}">{{ s.away.value }}</span>
-          <div class="gdp-stat-bar" style="display:flex;justify-content:flex-end;"><div style="width:{{ ((n + 1 - s.away.rank) / n * 100) | round(1) }}%;background:{{ '#6E9BFF' if s.away.rank < s.home.rank else 'var(--border-strong)' }};"></div></div>
-          <span style="text-align:center;color:var(--gdp-muted);font-size:12px">{{ s.label }}</span>
-          <div class="gdp-stat-bar"><div style="width:{{ ((n + 1 - s.home.rank) / n * 100) | round(1) }}%;background:{{ '#FF8A3D' if s.home.rank < s.away.rank else 'var(--border-strong)' }};"></div></div>
-          <span style="text-align:right;font-weight:{{ 700 if s.home.rank < s.away.rank else 400 }}">{{ s.home.value }}</span>
+        <div class="gdp-stat-row" title="{{ s.label }}: {{ detail.teams.away.abbr }} #{{ s.away.rank }}, {{ detail.teams.home.abbr }} #{{ s.home.rank }}">
+          <span class="v{{ ' edge' if s.away.rank < s.home.rank }}">{{ s.away.value }}</span>
+          <span class="gdp-stat-bar a"><i class="{{ 'edge' if s.away.rank < s.home.rank }}" style="width:{{ ((n + 1 - s.away.rank) / n * 100) | round(1) }}%"></i></span>
+          <span class="lbl">{{ s.label }}</span>
+          <span class="gdp-stat-bar b"><i class="{{ 'edge' if s.home.rank < s.away.rank }}" style="width:{{ ((n + 1 - s.home.rank) / n * 100) | round(1) }}%"></i></span>
+          <span class="v{{ ' edge' if s.home.rank < s.away.rank }}">{{ s.home.value }}</span>
         </div>
         {% endfor %}
       </div>
@@ -500,7 +659,7 @@
       {# ── Model factors — reuses the exact same panel the schedule card uses #}
       {% if ml_panel %}
       {% set panel = ml_panel %}
-      {% set title = 'Model Factors' %}
+      {% set title = 'Model factors' %}
       <div data-gtab="odds" class="gdp-card">
         {% include "_factor_diverge_panel.html" %}
       </div>
@@ -510,16 +669,16 @@
       {% if detail.recent.away or detail.recent.home %}
       <div data-gtab="matchup" class="gdp-card">
         <div class="gdp-section-head"><span>Last 5 games</span></div>
-        <div class="gdp-cols">
+        <div class="gdp-last5">
           {% for side, rows in [('away', detail.recent.away), ('home', detail.recent.home)] %}
-          <div style="flex:1 1 240px;">
-            <div style="font-weight:700;color:{{ 'var(--stat-text)' if side == 'away' else 'var(--orange)' }};margin-bottom:6px;">{{ detail.teams[side].abbr }}</div>
+          <div>
+            <div class="gdp-side-name {{ side }}">{{ detail.teams[side].abbr }}</div>
             <div class="gdp-form-games">
               {% for r in rows %}
               <div class="gdp-form-row">
                 <span class="gdp-chip {{ 'w' if r.result == 'W' else 'l' }}">{{ r.result }}</span>
                 <span>{{ r.opp }}</span>
-                <span style="text-align:right;color:var(--gdp-muted)">{{ r.score or '' }}</span>
+                <span class="sc">{{ r.score or '' }}</span>
               </div>
               {% endfor %}
             </div>
@@ -536,11 +695,11 @@
       {# ── DraftKings market (read-only, informational) ───────────────────── #}
       {% if detail.draftkings.moneyline.home.price is not none or detail.draftkings.spread.home.line is not none %}
       <div data-gtab="odds" class="gdp-card">
-        <div class="gdp-section-head"><span>DraftKings market</span><span>Model side outlined</span></div>
+        <div class="gdp-section-head"><span>DraftKings market</span><span>Model's side outlined</span></div>
 
         {% if detail.draftkings.moneyline.home.price is not none %}
         <div class="gdp-market">
-          <div style="display:flex;justify-content:space-between;font-size:12px;"><b>Moneyline</b>{% if detail.draftkings.hold_ml is not none %}<span style="color:var(--gdp-dim)">{{ detail.draftkings.hold_ml }}% hold</span>{% endif %}</div>
+          <div class="gdp-market-label"><b>Moneyline</b>{% if detail.draftkings.hold_ml is not none %}<span>{{ detail.draftkings.hold_ml }}% hold</span>{% endif %}</div>
           <div class="gdp-market-sides">
             <div class="gdp-market-side{{ ' model' if detail.verdicts and detail.verdicts[0].market == 'MONEYLINE' and detail.teams.away.abbr in detail.verdicts[0].pick }}">
               <span>{{ detail.teams.away.abbr }}</span><span class="price">{{ '+' if detail.draftkings.moneyline.away.price > 0 }}{{ detail.draftkings.moneyline.away.price }}</span>
@@ -556,7 +715,7 @@
 
         {% if detail.draftkings.spread.home.line is not none %}
         <div class="gdp-market">
-          <div style="font-size:12px;"><b>Spread</b></div>
+          <div class="gdp-market-label"><b>Spread</b></div>
           <div class="gdp-market-sides">
             <div class="gdp-market-side{{ ' model' if detail.verdicts|selectattr('market','equalto','SPREAD')|list and detail.teams.away.abbr in (detail.verdicts|selectattr('market','equalto','SPREAD')|first).pick }}">
               <span>{{ detail.teams.away.abbr }} {{ '+' if detail.draftkings.spread.away.line > 0 }}{{ detail.draftkings.spread.away.line }}</span><span class="price">{{ detail.draftkings.spread.away.price }}</span>
@@ -577,7 +736,7 @@
         <div class="gdp-section-head"><span>Injuries</span></div>
         {% for side in ['away', 'home'] %}
         {% if detail.injuries[side] %}
-        <div style="font-weight:700;color:{{ 'var(--stat-text)' if side == 'away' else 'var(--orange)' }};margin:6px 0;">{{ detail.teams[side].abbr }}</div>
+        <div class="gdp-side-name {{ side }}"{% if side == 'home' and detail.injuries.away %} style="margin-top:14px"{% endif %}>{{ detail.teams[side].abbr }}</div>
         {% set inj_abbr = {'day-to-day': 'DTD', 'questionable': 'Q', 'doubtful': 'D', 'out': 'Out',
                             'suspended': 'SSPD', 'suspension': 'SSPD', 'injured-reserve': 'IR',
                             'probable': 'P', 'game-time-decision': 'GTD'} %}
@@ -586,7 +745,7 @@
         <div class="gdp-inj-row">
           <span class="gdp-inj-status {{ inj_class }}" title="{{ p.status }}">{{ inj_abbr.get(inj_class, p.status) }}</span>
           <div>
-            <div><b>{{ p.name }}</b> <span style="color:var(--gdp-dim)">{{ p.pos }}</span></div>
+            <div><b>{{ p.name }}</b> <span style="color:var(--text-muted)">{{ p.pos }}</span></div>
             {# Real season contribution (G/A/P for skaters, W-L-OTL/SV%/GAA for
                goalies), so an unfamiliar name reads as "leading scorer" vs
                "healthy scratch" instead of just an opaque status pill. Only
@@ -615,10 +774,10 @@
       <div data-gtab="matchup" class="gdp-card">
         <div class="gdp-section-head"><span>Situation</span></div>
         <div class="gdp-sit-grid">
-          {% if detail.situation.rest %}<div class="gdp-sit-cell"><span>REST</span><b class="gdp-sit-rest">{% if detail.teams.away.logo_url %}<img src="{{ detail.teams.away.logo_url }}" alt="{{ detail.teams.away.abbr }}" class="gdp-sit-rest-logo" loading="lazy" onerror="this.style.visibility='hidden'">{% endif %}{{ detail.situation.rest.away }}d / {{ detail.situation.rest.home }}d{% if detail.teams.home.logo_url %}<img src="{{ detail.teams.home.logo_url }}" alt="{{ detail.teams.home.abbr }}" class="gdp-sit-rest-logo" loading="lazy" onerror="this.style.visibility='hidden'">{% endif %}</b></div>{% endif %}
-          {% if detail.situation.travel %}<div class="gdp-sit-cell"><span>TRAVEL</span><b>{{ detail.situation.travel }}</b></div>{% endif %}
-          {% if detail.situation.weather %}<div class="gdp-sit-cell"><span>WEATHER</span><b>{{ detail.situation.weather }}</b></div>{% endif %}
-          {% if detail.situation.surface %}<div class="gdp-sit-cell"><span>SURFACE</span><b>{{ detail.situation.surface }}</b></div>{% endif %}
+          {% if detail.situation.rest %}<div class="gdp-sit-cell"><span>Rest</span><b class="gdp-sit-rest">{% if detail.teams.away.logo_url %}<img src="{{ detail.teams.away.logo_url }}" alt="{{ detail.teams.away.abbr }}" class="gdp-sit-rest-logo" loading="lazy" onerror="this.style.visibility='hidden'">{% endif %}{{ detail.situation.rest.away }}d / {{ detail.situation.rest.home }}d{% if detail.teams.home.logo_url %}<img src="{{ detail.teams.home.logo_url }}" alt="{{ detail.teams.home.abbr }}" class="gdp-sit-rest-logo" loading="lazy" onerror="this.style.visibility='hidden'">{% endif %}</b></div>{% endif %}
+          {% if detail.situation.travel %}<div class="gdp-sit-cell"><span>Travel</span><b>{{ detail.situation.travel }}</b></div>{% endif %}
+          {% if detail.situation.weather %}<div class="gdp-sit-cell"><span>Weather</span><b>{{ detail.situation.weather }}</b></div>{% endif %}
+          {% if detail.situation.surface %}<div class="gdp-sit-cell"><span>Surface</span><b>{{ detail.situation.surface }}</b></div>{% endif %}
         </div>
       </div>
       {% endif %}
@@ -630,20 +789,20 @@
          Exploratory context, not a recommendation; sample counts shown. #}
       {% if splits %}
       <div data-gtab="matchup" class="gdp-card">
-        <div class="gdp-section-head"><span>Games like this</span><span>{{ splits.baseline.win_rate }}% baseline (n={{ splits.baseline.count }})</span></div>
+        <div class="gdp-section-head"><span>Games like this</span><span>Model picks win {{ splits.baseline.win_rate }}% overall ({{ splits.baseline.count }})</span></div>
         <div class="gdp-sit-grid">
           {% if splits.dow %}
           <div class="gdp-sit-cell">
-            <span>{{ splits.dow.label|upper }} GAMES</span>
+            <span>{{ splits.dow.label }} games</span>
             <b>{{ splits.dow.win_rate }}% win{% if splits.dow.avg_roi is not none %} &middot; {{ '%+.1f' % splits.dow.avg_roi }}% ROI{% endif %}</b>
-            <div style="color:var(--gdp-dim);font-size:11px;margin-top:2px;">n={{ splits.dow.count }}</div>
+            <div class="n">{{ splits.dow.count }} picks</div>
           </div>
           {% endif %}
           {% if splits.travel %}
           <div class="gdp-sit-cell">
-            <span>{{ splits.travel.label|upper }} TRAVEL</span>
+            <span>{{ splits.travel.label | capitalize }} travel</span>
             <b>{{ splits.travel.win_rate }}% win{% if splits.travel.avg_roi is not none %} &middot; {{ '%+.1f' % splits.travel.avg_roi }}% ROI{% endif %}</b>
-            <div style="color:var(--gdp-dim);font-size:11px;margin-top:2px;">n={{ splits.travel.count }} &middot; {{ splits.travel.miles }}mi this game</div>
+            <div class="n">{{ splits.travel.count }} picks &middot; {{ splits.travel.miles }} mi this game</div>
           </div>
           {% endif %}
         </div>
@@ -653,7 +812,7 @@
       {# ── Whispers — today's feed, filtered to this game ─────────────── #}
       {% if gx.whispers %}
       <div data-gtab="gamecast" class="gdp-card" style="padding:0; overflow:hidden;">
-        <div class="hub-rail-head"><span class="gdp-team-name" style="font-size:24px;">The Ticker</span><a href="{{ url_for('whispers_page') }}">All</a></div>
+        <div class="hub-rail-head"><span class="gdp-h">The Ticker</span><a href="{{ url_for('whispers_page') }}">All</a></div>
         <ol class="hub-wire">
         {% for w in gx.whispers %}
           <li>
@@ -688,14 +847,12 @@
 
 {% block scripts %}
 <script>
-document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
-    var utc = el.getAttribute('data-utc');
-    if (!utc) return;
-    try {
-        var d = new Date(utc);
-        if (isNaN(d)) return;
-        el.textContent = d.toLocaleTimeString([], {weekday:'short', hour:'numeric', minute:'2-digit', timeZoneName:'short'});
-    } catch (e) {}
+document.querySelectorAll('.gdh [data-utc]').forEach(function (el) {
+    var d = new Date(el.getAttribute('data-utc'));
+    if (isNaN(d)) return;
+    el.textContent = el.dataset.fmt === 'date'
+        ? d.toLocaleDateString([], {month: 'short', day: 'numeric'})
+        : d.toLocaleTimeString([], {weekday: 'short', hour: 'numeric', minute: '2-digit'});
 });
 
 {% if detail.draftkings.history.ml or detail.draftkings.history.spread %}
@@ -704,7 +861,7 @@ document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
     var model = {{ {'ml': (detail.model.p_blend_home * 100) if detail.model.p_blend_home is not none else none,
                     'spread': detail.model.spread_home} | tojson }};
     var LABELS = {ml: 'Moneyline', spread: 'Spread'};
-    var VALUE_LABELS = {ml: 'ML no-vig %', spread: 'Spread'};
+    var VALUE_LABELS = {ml: 'Win chance, vig removed', spread: 'Spread'};
 
     var ctx = document.getElementById('lineChart');
     if (!ctx) return;
@@ -745,19 +902,19 @@ document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
         var modelInRange = modelVal != null && modelVal >= yMin - pad && modelVal <= yMax + pad;
         if (modelInRange) { yMin = Math.min(yMin, modelVal - pad * 0.3); yMax = Math.max(yMax, modelVal + pad * 0.3); }
 
+        // DraftKings in ink, the model in stat blue (the app's model color).
+        var ink = bdTheme.css('--ink'), stat = bdTheme.css('--stat'), muted = bdTheme.css('--text-muted');
         var datasets = [
-            {label: VALUE_LABELS[key], data: values, borderColor: '#906B19', borderWidth: 2.5,
-             backgroundColor: 'rgba(245,192,78,.12)', fill: true, tension: 0.15,
-             pointRadius: 3, pointBackgroundColor: '#906B19', pointBorderColor: '#F0F1F6', pointBorderWidth: 1.5,
-             pointHoverRadius: 5},
+            {label: 'DraftKings ' + VALUE_LABELS[key].toLowerCase(), data: values, borderColor: ink, borderWidth: 2.5,
+             fill: false, stepped: true, pointRadius: values.length < 3 ? 3 : 0, pointHoverRadius: 4, pointBackgroundColor: ink},
         ].concat(modelInRange ? [{label: 'Model', data: values.map(function () { return modelVal; }),
-            borderColor: '#33841F', borderWidth: 2, borderDash: [6, 6], pointRadius: 0}] : []);
+            borderColor: stat, borderWidth: 2, borderDash: [6, 6], pointRadius: 0}] : []);
 
         var modelNote = document.getElementById('lmModelNote');
         if (modelNote) {
             if (modelVal != null && !modelInRange) {
                 modelNote.hidden = false;
-                modelNote.textContent = LABELS[key] + ' model: ' + (modelVal > 0 ? '+' : '') + modelVal.toFixed(1) + (modelVal > dataMax ? ' — well above DraftKings\'s range' : ' — well below DraftKings\'s range');
+                modelNote.textContent = 'Model ' + LABELS[key].toLowerCase() + ' ' + (modelVal > 0 ? '+' : '') + modelVal.toFixed(1) + (modelVal > dataMax ? ', well above' : ', well below') + ' where DraftKings has been.';
             } else {
                 modelNote.hidden = true;
             }
@@ -767,7 +924,7 @@ document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
         // (−2.5, −3.0, ...) — force the y-axis to step by 0.5 instead of
         // Chart.js's auto-picked tick spacing (which showed .1s on a tight
         // range). Other markets keep an auto step.
-        var yTicks = {color: '#8C91AB'};
+        var yTicks = {color: muted};
         if (key === 'spread') yTicks.stepSize = 0.5;
 
         if (chart) chart.destroy();
@@ -777,11 +934,11 @@ document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
             options: {
                 maintainAspectRatio: false,
                 interaction: {mode: 'index', intersect: false},
-                plugins: {legend: {labels: {color: '#A3A8BF', usePointStyle: true, pointStyle: 'line'}}},
+                plugins: {legend: {labels: {color: muted, usePointStyle: true, pointStyle: 'line'}}},
                 scales: {
                     // Short labels (see above) fit flat, so no rotation needed —
                     // that's what was making this chart hard to read.
-                    x: {ticks: {color: '#8C91AB', autoSkip: true, maxTicksLimit: window.innerWidth < 560 ? 5 : 8, maxRotation: 0, minRotation: 0}, grid: {display: false}},
+                    x: {ticks: {color: muted, autoSkip: true, maxTicksLimit: window.innerWidth < 560 ? 5 : 8, maxRotation: 0, minRotation: 0}, grid: {display: false}},
                     y: {min: yMin, max: yMax, ticks: yTicks, grid: {color: bdTheme.css('--line-2')}}
                 }
             }
@@ -856,10 +1013,121 @@ document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
         var initialTab = document.querySelector('.gdp-lm-tab[data-lm-key="' + initial + '"]');
         if (initialTab) initialTab.setAttribute('aria-selected', 'true');
         render(initial);
+        var night = bdTheme.night();
+        document.addEventListener('bdthemechange', function (e) {
+            if (e.detail.night === night) return;
+            night = e.detail.night;
+            var on = document.querySelector('.gdp-lm-tab[aria-selected="true"]');
+            if (on) render(on.dataset.lmKey);
+        });
     }
 })();
 {% endif %}
 </script>
+{% if subnav_sport == 'NFL' and game %}
+<script>
+// ── Fantasy: players in this game, yours and your opponent's, and the stakes ──
+(function () {
+    var card = document.getElementById('gdFantasy');
+    if (!card) return;
+    var url = '{{ url_for('api_fantasy_game', game_id=game.game_id) }}';
+    var TEAM = {away: {{ detail.teams.away.abbr | tojson }}, home: {{ detail.teams.home.abbr | tojson }}};
+    var data = null, all = false, timer = null;
+    function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
+    function num(v) { return v == null ? '–' : (Math.round(v * 10) / 10).toFixed(1); }
+    function last(n) { var w = String(n || '').split(' '); return w.length > 1 && /^(Jr\.?|Sr\.?|II|III|IV)$/.test(w[w.length - 1]) ? w[w.length - 2] : w[w.length - 1]; }
+    function names(ps) {
+        var n = ps.map(function (p) { return p.pos === 'D/ST' ? p.name : last(p.name); });
+        return n.length < 3 ? n.join(' and ') : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
+    }
+    function why(w) {
+        var t = [], ctx = '';
+        w.parts.forEach(function (p) {
+            var s = w.driver === p[0] ? '<b>' + esc(p[1]) + '</b>' : esc(p[1]);
+            if (p[0] === 'ctx') ctx = ' ' + s + '.'; else t.push(s);
+        });
+        return t[0] + (t.length > 1 ? '; ' + t.slice(1).join(', ') : '') + '.' + ctx;
+    }
+    // Which offense to cheer: your players' projections count for their own
+    // offense (a D/ST against the one it faces); your opponent's count the other way.
+    function rootFor(s) {
+        var net = {away: 0, home: 0};
+        function add(p, sign) {
+            var v = p.proj || 0;
+            if (p.pos === 'D/ST') net[p.side === 'home' ? 'away' : 'home'] -= sign * v; else net[p.side] += sign * v;
+        }
+        s.you.forEach(function (p) { add(p, 1); });
+        s.opp_players.forEach(function (p) { add(p, -1); });
+        var k = Math.abs(net.away) >= Math.abs(net.home) ? 'away' : 'home';
+        if (Math.abs(net[k]) < 3) return '';
+        return ' Root ' + (net[k] > 0 ? 'for ' : 'against ') + esc(TEAM[k]) + '\'s offense.';
+    }
+    function stake(s, st) {
+        var val = function (p) { return st === 'pre' ? (p.proj || 0) : (p.actual || 0); };
+        var sum = function (ps) { return ps.reduce(function (t, p) { return t + val(p); }, 0); };
+        var you = sum(s.you), opp = sum(s.opp_players), tot = you + opp || 1;
+        var verb = st === 'pre' ? ' projected' : (st === 'in' ? ' so far' : '');
+        var bar = '<div class="gd-h2h gdx-h2h' + (!s.opp_players.length || !s.you.length ? ' solo' : '') + '">'
+            + (s.you.length ? '<span class="a" style="width:' + (you / tot * 100) + '%"><b>You ' + num(you) + '</b></span>' : '')
+            + (s.opp_players.length ? '<span class="b" style="width:' + (opp / tot * 100) + '%"><b>' + esc((s.opp || '').length <= 12 ? s.opp : 'Opp') + ' ' + num(opp) + '</b></span>' : '')
+            + '</div>';
+        var txt = (s.you.length ? 'You start ' + esc(names(s.you)) + ' (' + num(you) + verb + ')' : 'You have no starters here')
+            + (s.opp_players.length ? '; ' + esc(s.opp) + ' starts ' + esc(names(s.opp_players)) + ' (' + num(opp) + verb + ').' : '.')
+            + (st !== 'post' ? rootFor(s) : '');
+        return '<div class="gdx-stake"><div class="gdx-stake-head"><span><b>' + esc(s.team) + '</b>' + (s.opp ? ' vs ' + esc(s.opp) : ', no matchup this week') + '</span><span>' + esc(s.league) + '</span></div>'
+            + bar + '<p>' + txt + '</p></div>';
+    }
+    function row(p, st, top) {
+        // One chip per side: solid when he starts in any of your leagues, outlined if only on a bench.
+        var tags = ['you', 'opp'].map(function (who) {
+            var ts = p.tags.filter(function (t) { return t.who === who; });
+            return ts.length ? {who: who, starting: ts.some(function (t) { return t.starting; }),
+                               title: ts.map(function (t) { return t.league + (t.starting ? ', starting' : ', on the bench'); }).join('; ')} : null;
+        }).filter(Boolean);
+        var chips = tags.map(function (t) {
+            return '<span class="gdx-tag ' + t.who + (t.starting ? '' : ' bench') + '" title="' + esc(t.title) + '">' + (t.who === 'you' ? 'Yours' : 'Opp') + '</span>';
+        }).join('') + (p.injury ? '<span class="gd-tag ' + (p.out ? 'red' : 'gold') + '">' + esc(p.injury) + '</span>' : '');
+        var pct = function (v) { return Math.max(0, Math.min(100, (v || 0) / top * 100)).toFixed(1) + '%'; };
+        var bar = '<span class="gdx-bar">';
+        if (st === 'pre') {
+            if (p.lo != null && p.hi != null) bar += '<i class="rng" style="left:' + pct(p.lo) + ';width:calc(' + pct(p.hi) + ' - ' + pct(p.lo) + ')"></i>';
+        } else {
+            if (st === 'in' && p.finish != null) bar += '<i class="fin" style="width:' + pct(p.finish) + '"></i>';
+            bar += '<i class="act' + (st === 'post' && p.proj != null && (p.actual || 0) >= p.proj ? ' up' : '') + '" style="width:' + pct(p.actual) + '"></i>';
+        }
+        if (p.proj != null) bar += '<b class="pj" style="left:' + pct(p.proj) + '"></b>';
+        bar += '</span>';
+        var pts = st === 'pre' ? '<span class="pts">' + num(p.proj) + '<small>proj</small></span>'
+            : '<span class="pts">' + num(p.actual || 0) + '<small>' + (st === 'in' && p.finish != null ? 'on pace ' + num(p.finish) : 'of ' + num(p.proj)) + '</small></span>';
+        var showWhy = st === 'post' && p.why && (tags.length || Math.abs((p.actual || 0) - (p.proj || 0)) >= 6);
+        return '<div class="gdx-pl"><span class="who"><span class="nm">' + esc(p.name) + '</span>' + chips
+            + '<small><span class="gdp-side ' + esc(p.side) + '"><b>' + esc(p.team) + '</b></span> ' + esc(p.pos) + '</small></span>'
+            + bar + pts + (showWhy ? '<p class="why">' + why(p.why) + '</p>' : '') + '</div>';
+    }
+    function render() {
+        var d = data, st = d.state;
+        document.getElementById('gdFantasyNote').textContent = {pre: 'Projected, as on Start/Sit', 'in': 'Live points', post: 'Final, against the projection'}[st];
+        document.getElementById('gdStakes').innerHTML = (d.stakes || []).map(function (s) { return stake(s, st); }).join('');
+        var top = d.players.reduce(function (m, p) { return Math.max(m, p.hi || 0, p.actual || 0, p.proj || 0, p.finish || 0); }, 1);
+        var shown = all ? d.players : d.players.filter(function (p, i) { return i < 10 || p.tags.length; });
+        document.getElementById('gdFlist').innerHTML = shown.map(function (p) { return row(p, st, top); }).join('');
+        var more = document.getElementById('gdFall');
+        more.hidden = d.players.length <= shown.length && !all;
+        more.textContent = all ? 'Show fewer' : 'All ' + d.players.length + ' players';
+    }
+    document.getElementById('gdFall').addEventListener('click', function () { all = !all; render(); });
+    function load() {
+        fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+            if (!d.players || !d.players.length) return;
+            data = d; card.hidden = false; render();
+            if (d.state === 'in' && !timer) timer = setInterval(function () { if (!document.hidden) load(); }, 60000);
+            if (d.state !== 'in' && timer) { clearInterval(timer); timer = null; }
+        }).catch(function () {});
+    }
+    load();
+})();
+</script>
+{% endif %}
 <script>
 // ── Section tabs (see the gdpTabs nav in the content block) ──────────────
 (function () {
@@ -870,9 +1138,10 @@ document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
         nav.querySelectorAll('button').forEach(function (b) {
             if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
         });
+        var all = root.classList.contains('gdp-all');
         root.querySelectorAll('[data-gtab]').forEach(function (el) {
-            var t = el.getAttribute('data-gtab');
-            var on = tab === 'gamecast' ? (t !== 'box' && t !== 'pbp') : t === tab;
+            var t = el.getAttribute('data-gtab').split(' ');
+            var on = t.indexOf(tab) >= 0 || (tab === 'gamecast' && all && t.indexOf('box') < 0 && t.indexOf('pbp') < 0);
             el.classList.toggle('gdp-tab-off', !on);
         });
         if (history.replaceState) history.replaceState(null, '', tab === 'gamecast' ? location.pathname + location.search : '#' + tab);
@@ -908,7 +1177,7 @@ document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
         var only = document.getElementById('gdpScoringOnly').checked;
         var list = only ? plays.filter(function (p) { return p.scoring; }) : plays;
         document.getElementById('gdpPbpList').innerHTML = list.length ? list.map(playLi).join('')
-            : '<li class="small" style="padding:12px 20px;">No plays yet.</li>';
+            : '<li class="small">No plays yet.</li>';
     }
     function renderBox() {
         var teams = feed.boxscore || [];
@@ -930,21 +1199,91 @@ document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
         var n = wp.points.length;
         var pts = wp.points.map(function (p, i) { return (i / (n - 1) * 800).toFixed(1) + ',' + ((1 - p) * 200).toFixed(1); }).join(' ');
         var last = wp.points[n - 1];
+        // Shaded toward whoever's ahead: home above the midline in orange, away below in ink.
+        var area = '0,100 ' + pts + ' 800,100';
         document.getElementById('gdpWpSvg').innerHTML =
+            '<defs><clipPath id="gdpWpTop"><rect x="0" y="0" width="800" height="100"></rect></clipPath>' +
+            '<clipPath id="gdpWpBot"><rect x="0" y="100" width="800" height="100"></rect></clipPath></defs>' +
+            '<polygon points="' + area + '" fill="var(--home)" fill-opacity="0.22" clip-path="url(#gdpWpTop)"></polygon>' +
+            '<polygon points="' + area + '" fill="var(--away)" fill-opacity="0.18" clip-path="url(#gdpWpBot)"></polygon>' +
             '<line x1="0" y1="100" x2="800" y2="100" stroke="var(--border-strong)" stroke-dasharray="4 6" vector-effect="non-scaling-stroke"></line>' +
-            '<polyline points="' + pts + '" fill="none" stroke="var(--orange)" stroke-width="2.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polyline>';
+            '<polyline points="' + pts + '" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polyline>';
         var lead = last >= 0.5 ? HOME : AWAY, pct = Math.round((last >= 0.5 ? last : 1 - last) * 100);
-        document.getElementById('gdpWpNow').innerHTML = '<b>' + esc(lead) + ' <span class="mono" style="color:var(--orange);">' + pct + '%</span></b>' + (LIVE ? ' now' : ' at the final play');
+        document.getElementById('gdpWpNow').innerHTML = '<b>' + esc(lead) + ' <span style="color:var(--orange);">' + pct + '%</span></b>' + (LIVE ? ' now' : ' at the final play');
         document.getElementById('gdpWpMarks').innerHTML = (wp.marks || []).map(function (m) {
             return '<span style="left:' + (m.i / (n - 1) * 100).toFixed(2) + '%">' + esc(m.label) + '</span>'; }).join('');
+        // The plays that swung it most, numbered on the chart and listed below.
+        var chart = card.querySelector('.gdp-wp-chart'), ms = feed.moments || [];
+        chart.querySelectorAll('.gdx-mk').forEach(function (el) { el.remove(); });
+        chart.insertAdjacentHTML('beforeend', ms.map(function (m, k) {
+            return '<span class="gdx-mk" style="left:' + (m.i / (n - 1) * 100).toFixed(2) + '%;top:' + ((1 - m.wp) * 100).toFixed(2) + '%">' + (k + 1) + '</span>';
+        }).join(''));
+        document.getElementById('gdpMoments').innerHTML = ms.map(function (m, k) {
+            var who = m.swing > 0 ? HOME : AWAY;
+            return '<li><span class="n">' + (k + 1) + '</span><span><b>' + esc(who) + ' +' + Math.round(Math.abs(m.swing) * 100) + '%</b> · '
+                + esc(m.period) + ' ' + esc(m.clock) + (m.score ? ' · ' + esc(m.score) : '') + '<small>' + esc(m.text) + '</small></span></li>';
+        }).join('');
+    }
+    function cap(t) { t = String(t || ''); return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase(); }
+    function renderStory() {
+        var st = feed.story, card = document.getElementById('gdStory');
+        if (!card || !st) return;
+        card.hidden = false;
+        document.getElementById('gdStoryHead').textContent = st.headline;
+        document.getElementById('gdStoryFacts').innerHTML = (st.facts || []).map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('');
+        var a = document.getElementById('gdStoryLink');
+        if (st.href) { a.href = st.href; a.hidden = false; }
+    }
+    function ordinal(n) { return n + (['th', 'st', 'nd', 'rd'][n] || 'th'); }
+    // Football field, offense's own goal line on the left: end zones in each
+    // side's color, the drive so far, line of scrimmage (blue) and line to gain (gold).
+    function renderField() {
+        var sit = feed.situation, card = document.getElementById('gdField');
+        if (!card) return;
+        if (!sit) { card.hidden = true; return; }
+        card.hidden = false;
+        var off = sit.side, def = off === 'home' ? 'away' : 'home';
+        var goal = sit.to_gain >= 100;
+        document.getElementById('gdSitDown').textContent = ordinal(sit.down) + ' & ' + (goal ? 'goal' : sit.distance);
+        document.getElementById('gdSitSpot').textContent = (sit.text.split(' at ')[1] ? 'at ' + sit.text.split(' at ')[1] : '');
+        document.getElementById('gdSitTeam').innerHTML = '<span class="gdp-side ' + off + '"><b>' + esc(sit.team) + ' ball</b></span>';
+        var nums = [10, 20, 30, 40, 50, 40, 30, 20, 10].map(function (y, k) { return '<span class="yd" style="left:' + ((k + 1) * 10) + '%">' + y + '</span>'; }).join('');
+        var a = sit.drive_start != null ? Math.min(sit.drive_start, sit.spot) : null;
+        document.getElementById('gdFieldGfx').innerHTML =
+            '<span class="ez ' + off + '"><b>' + esc(off === 'home' ? HOME : AWAY) + '</b></span>' +
+            '<span class="turf">' + nums + '<span class="rz"></span>' +
+            (a != null ? '<i class="drv ' + off + '" style="left:' + a + '%;width:' + Math.abs(sit.spot - sit.drive_start) + '%"></i>' : '') +
+            '<i class="los" style="left:' + sit.spot + '%"></i>' +
+            (!goal ? '<i class="gain" style="left:' + sit.to_gain + '%"></i>' : '') +
+            '<span class="ball" style="left:' + sit.spot + '%"></span></span>' +
+            '<span class="ez ' + def + '"><b>' + esc(def === 'home' ? HOME : AWAY) + '</b></span>';
+        document.getElementById('gdFieldGfx').setAttribute('aria-label', sit.team + ' ball, ' + sit.text);
+        document.getElementById('gdSitLast').innerHTML = (sit.drive ? '<b>This drive:</b> ' + esc(sit.drive) + '. ' : '') + (sit.last ? '<b>Last play:</b> ' + esc(sit.last) : '');
+    }
+    function renderDrives() {
+        var ds = feed.drives || [], card = document.getElementById('gdDrives');
+        if (!card || !ds.length) return;
+        card.hidden = false;
+        var KIND = {td: 'td', fg: 'fg', to: 'to', live: 'live'};
+        document.getElementById('gdDriveList').innerHTML = ds.map(function (d) {
+            var lo = Math.min(d.start, d.end), w = Math.max(1.5, Math.abs(d.end - d.start));
+            var k = KIND[d.kind] || 'other';
+            var tip = (d.start_text || '') + (d.end_text ? ' to ' + d.end_text : '') + (d.desc ? ', ' + d.desc : '');
+            return '<div class="gdx-dr' + (d.live ? ' live' : '') + '" title="' + esc(tip) + '">' +
+                '<span class="when">' + esc(d.period) + ' ' + esc(d.clock) + '</span>' +
+                '<span class="gdp-side ' + esc(d.side) + '"><b>' + esc(d.team) + '</b></span>' +
+                '<span class="gdx-track"><i class="' + k + '" style="left:' + lo + '%;width:' + w + '%"></i></span>' +
+                '<span class="res ' + k + '">' + esc(d.live ? 'Now' : cap(d.result)) + '</span>' +
+                '<span class="desc">' + esc(tip) + '</span></div>';
+        }).join('');
     }
     function renderAtBat() {
         var ab = feed.at_bat, card = document.getElementById('gdpAtBat');
         if (!card) return;
         if (!ab) { card.hidden = true; return; }
         card.hidden = false;
-        document.getElementById('gdpBatTeam').textContent = 'BATTING · ' + ab.batter_team;
-        document.getElementById('gdpPitTeam').textContent = 'PITCHING · ' + ab.pitcher_team;
+        document.getElementById('gdpBatTeam').textContent = 'Batting · ' + ab.batter_team;
+        document.getElementById('gdpPitTeam').textContent = 'Pitching · ' + ab.pitcher_team;
         document.getElementById('gdpBatter').textContent = ab.batter || '';
         document.getElementById('gdpPitcher').textContent = ab.pitcher || '';
         document.getElementById('gdpBatLine').textContent = ab.batter_line ? 'Tonight ' + ab.batter_line : '';
@@ -976,7 +1315,7 @@ document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
     function load() {
         fetch(url).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
             if (!d) { document.getElementById('gdpBoxBody').textContent = 'Box score unavailable right now.'; return; }
-            feed = d; renderWp(); renderAtBat(); renderPlays(); renderBox();
+            feed = d; renderStory(); renderField(); renderWp(); renderDrives(); renderAtBat(); renderPlays(); renderBox();
         }).catch(function () {});
     }
     document.getElementById('gdpScoringOnly').addEventListener('change', function () { if (feed) renderPlays(); });

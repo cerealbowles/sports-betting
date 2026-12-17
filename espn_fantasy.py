@@ -216,7 +216,7 @@ def _attach_live(players, states):
         p['live_pts'], p['live_sd_factor'] = round(pts, 1), math.sqrt(f)
 
 
-def fetch_players(league_id, season, weeks, cookies, free_agents=False, ids=None, limit=150, period=None):
+def fetch_players(league_id, season, weeks, cookies, free_agents=False, ids=None, limit=150, period=None, ttl=None):
     """kona_player_info for this league (so appliedTotal uses its scoring),
     with ESPN's weekly projections and actual points for every week in
     `weeks`: free agents and waiver players (free_agents=True), the given
@@ -231,8 +231,58 @@ def fetch_players(league_id, season, weeks, cookies, free_agents=False, ids=None
     hdr = json.dumps({'players': flt}, sort_keys=True)
     data = _get(f"{API.format(season=season)}/segments/0/leagues/{league_id}",
                 [('view', 'kona_player_info'), ('scoringPeriodId', period or weeks[-1])],
-                f'players_{season}_{league_id}_{hdr}', _TTL['league'], cookies, {'X-Fantasy-Filter': hdr})
+                f'players_{season}_{league_id}_{hdr}', ttl or _TTL['league'], cookies, {'X-Fantasy-Filter': hdr})
     return (data or {}).get('players', [])
+
+
+def _read_players(season, week, ids=None, limit=700, ttl=None):
+    """Players with this week's projection and actual stats: through your
+    first league when one is configured (its scoring), else ESPN's public
+    full-PPR defaults."""
+    cfg = config()
+    if cfg['leagues']:
+        lid = cfg['leagues'][0]
+        return fetch_players(lid, season, [week], cfg['cookies_for'].get(lid), ids=ids, limit=limit, period=week, ttl=ttl)
+    flt = {'filterStatsForSplitTypeIds': {'value': [1]}, 'filterStatsForSourceIds': {'value': [0, 1]},
+           'filterStatsForScoringPeriodIds': {'value': [week]}, 'limit': limit,
+           'sortPercOwned': {'sortPriority': 1, 'sortAsc': False}}
+    if ids:
+        flt['filterIds'] = {'value': sorted(ids)}
+    hdr = json.dumps({'players': flt}, sort_keys=True)
+    data = _get(f"{API.format(season=season)}/segments/0/leaguedefaults/3",
+                [('view', 'kona_player_info'), ('scoringPeriodId', week)],
+                f'public_players_{season}_{week}_{hdr}', ttl or _TTL['league'], None, {'X-Fantasy-Filter': hdr})
+    return (data or {}).get('players', [])
+
+
+def game_players(season, week, team_ids, live=False):
+    """Everyone fantasy-relevant on these pro teams this week (one NFL game),
+    parsed exactly like a roster: projection with the same matchup and
+    DraftKings adjustments, likely range, injury, actual points and, with
+    live=True, live points from a 45-second read plus the pro-rated finish.
+    Each also carries ESPN's projected and actual stat lines ('proj_stats',
+    'act_stats') for game breakdowns. Drawn from the ~700 most-rostered
+    players, so deep backups are left out."""
+    team_ids = {int(t) for t in team_ids}
+    schedule = pro_schedule(season)
+    raw = [e.get('player') or {} for e in _read_players(season, week)]
+    raw = [p for p in raw if p.get('proTeamId') in team_ids and p.get('defaultPositionId') in POSITIONS]
+    if live and raw:
+        fresh = {(e.get('player') or {}).get('id'): e.get('player') for e in
+                 _read_players(season, week, ids=[p['id'] for p in raw], limit=len(raw) + 5, ttl=_TTL['live'])}
+        raw = [fresh.get(p['id']) or p for p in raw]
+    cfg = config()
+    lid = cfg['leagues'][0] if cfg['leagues'] else None
+    market = _market_context(lid, season, week, cfg['cookies_for'].get(lid), schedule) if lid else None
+    players = parse_roster({'roster': {'entries': [{'playerPoolEntry': {'player': p}} for p in raw]}},
+                           season, week, schedule, time.time() * 1000, market)
+    _attach_live(players, game_states(season, week) if live else {})
+    by_id = {p['id']: p for p in raw}
+    for p in players:
+        r = by_id.get(p['id']) or {}
+        p['proj_stats'] = (_week_entry(r, season, week, 1) or {}).get('stats')
+        p['act_stats'] = (_week_entry(r, season, week, 0) or {}).get('stats')
+    return players
 
 
 def week_projections(season, week):
@@ -1136,6 +1186,7 @@ def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week,
         cdf = lambda d, s: 0.5 * (1 + math.erf(d / (s or 1.0) / math.sqrt(2)))
         started = lambda ps: [p for p in ps if p.get('game_state') in ('in', 'post')]
         opp = {'name': _team_name(opp_team), 'proj': round(o_pts, 1), 'my_proj': round(best_pts, 1),
+               'players': opp_players, 'starter_ids': [p['id'] for p in opp_starters],
                'my_now_proj': round(now_pts, 1),
                # Real points scored so far this matchup (earlier weeks + games played this week).
                'my_score': round(sum(played.get(mine['id'], {}).get(w, 0) for w in matchup_weeks if w < week)

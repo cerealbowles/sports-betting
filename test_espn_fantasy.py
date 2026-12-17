@@ -595,5 +595,58 @@ class TestPlayerCardRows(unittest.TestCase):
                          "DraftKings has NYJ scoring 22.0 in a pick'em (total 44).")
 
 
+
+class TestGameFantasy(unittest.TestCase):
+    """/api/fantasy/game: players in one game, yours and your opponent's, and the stakes."""
+
+    @classmethod
+    def tearDownClass(cls):
+        for hook in (ef.set_matchup_adjuster, ef.set_kicking_context, ef.set_market_lines):
+            hook(None)
+
+    @staticmethod
+    def pl(pid, name, pos, team_id, proj, actual=None, out=False):
+        return {'id': pid, 'name': name, 'position': pos, 'pro_team_id': team_id, 'proj': proj, 'eff_proj': proj,
+                'espn_proj': proj, 'lo': proj - 5, 'hi': proj + 5, 'actual': actual, 'out': out, 'injury_label': None,
+                'live_pts': None, 'proj_stats': {'53': 5}, 'act_stats': {'53': 7}}
+
+    def call(self, status, pool, leagues):
+        import app
+        game = {'status': status, 'away': {'id': 25, 'abbr': 'SF'}, 'home': {'id': 24, 'abbr': 'LAC'}}
+        with mock.patch('nfl_game_detail.find_game', return_value=(game, 2026, 15)), \
+             mock.patch.object(ef, 'game_players', return_value=pool), \
+             mock.patch.object(ef, 'config', return_value={'leagues': ['1']}), \
+             mock.patch.object(ef, 'load_all', return_value=(15, leagues)), \
+             app.app.test_request_context():
+            return app.api_fantasy_game('401').get_json()
+
+    def test_tags_stakes_and_filtering(self):
+        purdy, mccaffrey = self.pl(1, 'Brock Purdy', 'QB', 25, 22.7), self.pl(2, 'Christian McCaffrey', 'RB', 25, 21.4)
+        herbert, backup = self.pl(3, 'Justin Herbert', 'QB', 24, 15.1), self.pl(4, 'Deep Backup', 'WR', 24, 0.5)
+        hurt = self.pl(5, 'Hurt Guy', 'WR', 24, 9.0, out=True)
+        bench_te = self.pl(6, 'Bench TE', 'TE', 24, 1.0)          # below the bar but on your bench: kept
+        league = {'name': 'L1', 'team_name': 'Mine', 'players': [mccaffrey, bench_te], 'starters_now': [mccaffrey],
+                  'opponent': {'name': 'Rival', 'players': [purdy], 'starter_ids': [1]}}
+        d = self.call('Scheduled', [purdy, mccaffrey, herbert, backup, hurt], [league])
+        self.assertEqual(d['state'], 'pre')
+        self.assertEqual([p['name'] for p in d['players']], ['Brock Purdy', 'Christian McCaffrey', 'Justin Herbert', 'Bench TE'])
+        tags = {p['name']: p['tags'] for p in d['players']}
+        self.assertEqual(tags['Brock Purdy'], [{'who': 'opp', 'league': 'L1', 'starting': True}])
+        self.assertEqual(tags['Bench TE'], [{'who': 'you', 'league': 'L1', 'starting': False}])
+        st = d['stakes'][0]
+        self.assertEqual(([p['name'] for p in st['you']], [p['name'] for p in st['opp_players']]),
+                         (['Christian McCaffrey'], ['Brock Purdy']))
+        self.assertIsNone(d['players'][0]['actual'])           # nothing to show before kickoff
+
+    def test_final_sorts_by_points_and_explains_misses(self):
+        a, b = self.pl(1, 'A', 'WR', 25, 10.0, actual=4.0), self.pl(2, 'B', 'WR', 24, 8.0, actual=20.0)
+        with mock.patch.object(ef, 'miss_breakdown', return_value={'parts': [['vol', 'x']], 'driver': 'vol'}) as mb:
+            d = self.call('Final', [a, b], [])
+        self.assertEqual(d['state'], 'post')
+        self.assertEqual([p['name'] for p in d['players']], ['B', 'A'])
+        self.assertEqual(d['players'][0]['why']['driver'], 'vol')
+        self.assertEqual(mb.call_count, 2)
+        self.assertEqual(d['stakes'], [])
+
 if __name__ == '__main__':
     unittest.main()

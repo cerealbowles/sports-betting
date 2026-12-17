@@ -8,7 +8,15 @@ normalized shape for all six sports, served as JSON by
       'boxscore': [{abbr, groups: [{label, cols, rows: [[name, ...]]}]}]  away, home
       'winprob':  {points: [home win prob 0-1, ...], marks: [{i, label}]} | None
       'at_bat':   MLB live only — batter/pitcher, count, pitches | None
+      'moments':  the biggest win-probability swings, [{i, swing, text, period, clock, team}]
+      'drives':   NFL/CFB, oldest first, [{team, side, period, start, end, result, kind, desc, ...}]
+      'situation': NFL/CFB live only — down, distance, ball spot | None
+      'story':    ESPN sports once final — headline and how it went vs the line | None
     }
+
+Field positions in 'drives' and 'situation' are measured from the offense's
+own goal line (0) to the end zone it attacks (100), so every drive reads
+left to right.
 
 Sources (all free, no keys): ESPN site summary?event= (NBA/WNBA/NFL/CFB —
 plays, boxscore and winprobability in one response), NHL api-web
@@ -19,6 +27,7 @@ Win probability here is display only — the live-WP angle was already
 investigated for betting (no edge, see the MLB PBP backfill notes) and
 nothing here feeds a model.
 """
+import re
 import time
 
 import requests
@@ -34,10 +43,20 @@ _MLB = 'https://statsapi.mlb.com/api'
 _MAX_PLAYS = 300
 
 
+_FINAL_TTL = 3600    # a finished game's summary no longer changes
+
+
+def _completed(data):
+    try:
+        return bool(data['header']['competitions'][0]['status']['type']['completed'])
+    except (KeyError, IndexError, TypeError):
+        return False
+
+
 def _get_json(url, params=None):
     key = (url, tuple(sorted((params or {}).items())))
     hit = _cache.get(key)
-    if hit and time.time() - hit[1] < _TTL:
+    if hit and time.time() - hit[1] < (_FINAL_TTL if _completed(hit[0]) else _TTL):
         return hit[0]
     try:
         r = requests.get(url, params=params or {}, timeout=15)
@@ -125,13 +144,195 @@ def _espn_winprob(sport, s, plays):
     return {'points': points, 'marks': marks}
 
 
+def _espn_teams(s):
+    """{team id: {'abbr', 'side', 'name', 'score'}} from the summary header."""
+    out = {}
+    try:
+        comps = s['header']['competitions'][0]['competitors']
+    except (KeyError, IndexError, TypeError):
+        return out
+    for c in comps:
+        t = c.get('team') or {}
+        score = c.get('score')
+        out[str(t.get('id'))] = {'abbr': t.get('abbreviation'), 'side': c.get('homeAway'),
+                                 'name': t.get('shortDisplayName') or t.get('name') or t.get('abbreviation'),
+                                 'score': int(score) if str(score or '').isdigit() else None}
+    return out
+
+
+def _progress(yard_line, side):
+    """ESPN's yardLine counts from the home goal line; turn it into distance
+    from the offense's own goal line."""
+    if yard_line is None:
+        return None
+    return max(0, min(100, yard_line if side == 'home' else 100 - yard_line))
+
+
+def _drive_kind(result):
+    r = (result or '').lower()
+    if 'interception' in r or 'fumble' in r or 'safety' in r or r in ('int', 'int td'):
+        return 'to'
+    if 'missed' in r or 'blocked' in r:
+        return 'miss'
+    if 'touchdown' in r or r == 'td':
+        return 'td'
+    if 'field goal' in r or r == 'fg':
+        return 'fg'
+    if 'punt' in r:
+        return 'punt'
+    if 'downs' in r:
+        return 'downs'
+    if 'half' in r or 'game' in r:
+        return 'end'
+    return 'other'
+
+
+def _espn_drives(sport, s, teams):
+    """Every drive, oldest first, the current one last (live=True)."""
+    if sport not in ('NFL', 'CFB'):
+        return []
+    drives = s.get('drives') or {}
+    rows = [(d, False) for d in drives.get('previous') or []]
+    cur = drives.get('current')
+    if cur and cur.get('id') not in {d.get('id') for d, _ in rows}:
+        rows.append((cur, True))
+    out = []
+    for d, live in rows:
+        t = teams.get(str((d.get('team') or {}).get('id'))) or {}
+        side = t.get('side')
+        start, end = d.get('start') or {}, d.get('end') or {}
+        result = d.get('displayResult') or d.get('result') or ''
+        kind = 'live' if live and not d.get('displayResult') else _drive_kind(result)
+        a = _progress(start.get('yardLine'), side)
+        b = _progress(end.get('yardLine'), side)
+        if kind == 'td':
+            b = 100
+        out.append({'team': t.get('abbr') or (d.get('team') or {}).get('abbreviation'), 'side': side,
+                    'period': _espn_period_label(sport, (start.get('period') or {}).get('number')),
+                    'clock': (start.get('clock') or {}).get('displayValue', ''),
+                    'start': a, 'end': b if b is not None else a, 'start_text': start.get('text'),
+                    'end_text': end.get('text'), 'desc': d.get('description') or '',
+                    'result': result if kind != 'live' else 'In progress', 'kind': kind,
+                    'yards': d.get('yards'), 'live': live})
+    return out
+
+
+def _espn_situation(sport, s, teams):
+    """Down, distance and ball spot right now, from the last play of the
+    drive in progress; None when there's no live snap to show."""
+    if sport not in ('NFL', 'CFB'):
+        return None
+    try:
+        state = s['header']['competitions'][0]['status']['type']['state']
+    except (KeyError, IndexError, TypeError):
+        state = None
+    cur = (s.get('drives') or {}).get('current') or {}
+    plays = cur.get('plays') or []
+    if state != 'in' or not plays:
+        return None
+    last = plays[-1]
+    end = last.get('end') or {}
+    t = teams.get(str((end.get('team') or {}).get('id'))) or teams.get(str((cur.get('team') or {}).get('id'))) or {}
+    spot = _progress(end.get('yardLine'), t.get('side'))
+    down, dist = end.get('down'), end.get('distance')
+    if spot is None or not down:
+        return None
+    start = _progress(((cur.get('start') or {}).get('yardLine')), t.get('side'))
+    return {'team': t.get('abbr'), 'side': t.get('side'), 'down': down, 'distance': dist, 'spot': spot,
+            'to_gain': min(100, spot + (dist or 0)), 'text': end.get('downDistanceText') or '',
+            'red_zone': spot >= 80, 'drive_start': start, 'drive': cur.get('description') or '',
+            'last': _plain((last.get('text') or '').strip())}
+
+
+def _espn_moments(sport, s, plays, n=3):
+    """The plays that moved home win probability the most."""
+    wp = s.get('winprobability') or []
+    by_id = {p['id']: p for p in plays}
+    swings = []
+    for i in range(1, len(wp)):
+        d = (wp[i].get('homeWinPercentage') or 0) - (wp[i - 1].get('homeWinPercentage') or 0)
+        p = by_id.get(str(wp[i].get('playId')))
+        if p and abs(d) >= 0.05:
+            swings.append((abs(d), i, d, p))
+    swings.sort(key=lambda x: -x[0])
+    out = [{'i': i, 'swing': round(d, 4), 'wp': round(wp[i].get('homeWinPercentage') or 0, 4), 'text': _plain(p['text']),
+            'period': p['period'], 'clock': p['clock'], 'team': p['team'], 'score': p['score']}
+           for _, i, d, p in swings[:n]]
+    return sorted(out, key=lambda m: m['i'])
+
+
+def _plain(text):
+    """A play without its formation prefix, e.g. '(Shotgun) '."""
+    return re.sub(r'^(\([^)]*\)\s*)+', '', text or '')
+
+
+def _espn_story(sport, s, teams, winprob, moments):
+    """Once final: ESPN's recap headline (linked) and how the result went
+    against DraftKings' closing spread and total, the winner's low point
+    and the biggest swing."""
+    try:
+        status = s['header']['competitions'][0]['status']['type']
+    except (KeyError, IndexError, TypeError):
+        return None
+    side = {t['side']: t for t in teams.values()}
+    home, away = side.get('home'), side.get('away')
+    if not status.get('completed') or not home or not away or home['score'] is None or away['score'] is None:
+        return None
+    win, lose = (home, away) if home['score'] > away['score'] else (away, home)
+    facts = []
+    pc = next((p for p in s.get('pickcenter') or [] if p.get('spread') is not None), None)
+    if pc:
+        line = float(pc['spread'])                 # home team's spread
+        margin = home['score'] - away['score']
+        fav, dog = (home, away) if line < 0 else (away, home)
+        pts = abs(line)
+        cover = margin + line
+        if line == 0:
+            facts.append(f"A pick'em; {win['name']} won by {win['score'] - lose['score']}.")
+        elif win is dog:
+            facts.append(f"{dog['name']} won outright as {pts:g}-point underdogs.")
+        elif cover == 0:
+            facts.append(f"{fav['name']} won by exactly {pts:g}: a push against the spread.")
+        else:
+            covered = (cover > 0) == (fav is home)
+            facts.append(f"{fav['name']} were {pts:g}-point favorites and won by {win['score'] - lose['score']}"
+                         + (f", covering by {abs(cover):g}." if covered else f"; {dog['name']} covered by {abs(cover):g}."))
+        total = pc.get('overUnder')
+        if total is not None:
+            total = float(total)
+            got = home['score'] + away['score']
+            diff = got - total
+            facts.append(f"{got} points against a {total:g} total: "
+                         + ('right on it.' if diff == 0 else f"{'over' if diff > 0 else 'under'} by {abs(diff):g}."))
+            implied = {'home': total / 2 - line / 2, 'away': total / 2 + line / 2}
+            facts.append(f"{away['name']} scored {away['score']} (DraftKings expected {round(implied['away'], 1):g}), "
+                         f"{home['name']} {home['score']} ({round(implied['home'], 1):g}).")
+    pts = (winprob or {}).get('points') or []
+    if pts:
+        low = min(pts) if win is home else 1 - max(pts)
+        if low < 0.25:
+            facts.append(f"{win['name']} won despite falling to a {round(low * 100)}% chance.")
+    if moments:
+        big = max(moments, key=lambda m: abs(m['swing']))
+        facts.append(f"Biggest swing ({big['period']} {big['clock']}): {big['text']}")
+    art = s.get('article') or {}
+    href = (((art.get('links') or {}).get('web') or {}).get('href') or '').replace('http://', 'https://') or None
+    return {'headline': art.get('headline') or f"{win['name']} {win['score']}, {lose['name']} {lose['score']}",
+            'href': href, 'facts': facts}
+
+
 def _espn_feed(sport, game_id):
     s = _get_json(_ESPN.format(path=_ESPN_PATHS[sport]), {'event': game_id})
     if not s:
         return None
     plays = _espn_plays(sport, s)
+    teams = _espn_teams(s)
+    winprob = _espn_winprob(sport, s, plays)
+    moments = _espn_moments(sport, s, plays)
     return {'plays': list(reversed(plays))[:_MAX_PLAYS], 'boxscore': _espn_boxscore(s),
-            'winprob': _espn_winprob(sport, s, plays), 'at_bat': None}
+            'winprob': winprob, 'at_bat': None, 'moments': moments,
+            'drives': _espn_drives(sport, s, teams), 'situation': _espn_situation(sport, s, teams),
+            'story': _espn_story(sport, s, teams, winprob, moments)}
 
 
 # ── NHL ─────────────────────────────────────────────────────────────────────

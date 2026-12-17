@@ -61,28 +61,27 @@ def recommendation_gate_note(sport, market, tag, amer_odds=None, edge_pts=None):
     if market == 'MONEYLINE':
         if sport == 'NBA' and amer_odds is not None and not _app._nba_ml_gate_passes(amer_odds):
             lo, hi = _app._NBA_ML_WEAK_PRICE_BAND
-            return (f"Not one of this site's real picks: NBA moneylines priced {lo} to {hi} "
+            return (f"Not a real pick: NBA moneylines priced {lo} to {hi} "
                     f"backtested a 45-51% win rate (-16% to -20% ROI) on 726 resolved games, "
                     f"even among edges this size — excluded by price alone, regardless of edge.")
         if sport == 'NHL' and amer_odds is not None and edge_pts is not None:
             if not _app._nhl_ml_gate_passes(edge_pts, amer_odds):
                 if edge_pts < _app._NHL_ML_EDGE_FLOOR:
-                    return (f"Not one of this site's real picks: NHL moneylines need at least "
+                    return (f"Not a real pick: NHL moneylines need at least "
                             f"{_app._NHL_ML_EDGE_FLOOR}pt edge to clear this site's own floor "
                             f"(sub-floor picks backtested -21.2% ROI on 789 games) — this one "
                             f"is {edge_pts:.1f}pt.")
                 lo, hi = _app._NHL_ML_COINFLIP_BAND
-                return (f"Not one of this site's real picks: NHL moneylines priced {lo} to {hi} "
+                return (f"Not a real pick: NHL moneylines priced {lo} to {hi} "
                         f"(near coin-flip) were the single worst price band even unfiltered "
                         f"(34.8% win rate) — excluded regardless of edge.")
     elif market == 'SPREAD':
         if not spread_model.is_validated(sport):
-            return (f"Not one of this site's real picks: {sport}'s spread model isn't validated "
-                    f"yet (no sport is — see spread_model.VALIDATED_SPORTS) — this "
-                    f"edge never reaches the site's live picks.")
+            return (f"Not a real pick: the {sport} spread model hasn't beaten DraftKings in "
+                    f"backtests yet, so its spread edges never make the picks list.")
         if sport == 'NHL' and amer_odds is not None and not _app._nhl_spread_gate_passes(amer_odds):
             lo, hi = _app._NHL_SPREAD_WEAK_PRICE_BAND
-            return (f"Not one of this site's real picks: NHL spreads priced {lo} to {hi} "
+            return (f"Not a real pick: NHL spreads priced {lo} to {hi} "
                     f"backtested a 50.0% win rate (-17.0% ROI) on 46 resolved picks, while every "
                     f"other NHL spread pick ran +14.3% — excluded by price alone.")
     return None

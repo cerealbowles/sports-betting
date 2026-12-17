@@ -8174,12 +8174,22 @@ def nfl_game_detail_page(game_id):
 
   import odds_api as _oa
   panel = ml_factors_panel(game) if game else None
+  # DraftKings' projected score: each side's implied points from spread and total.
+  proj_score = None
+  if game:
+    try:
+      lines = _nfl_game_lines([game])
+      a, h = lines.get(detail['teams']['away']['abbr']), lines.get(detail['teams']['home']['abbr'])
+      if a and h:
+        proj_score = {'away': a['implied'], 'home': h['implied'], 'total': h['total']}
+    except Exception:
+      app.logger.exception('projected score failed')
 
   return render_template('game_detail.html', detail=detail, game=game, week=week,
                           subnav_sport='NFL',
                           schedule_endpoint='nfl_schedule',
                           odds_last_fetch=_oa.get_last_fetch_time(),
-                          ml_panel=panel, splits=_similar_games_splits(detail))
+                          ml_panel=panel, splits=_similar_games_splits(detail), proj_score=proj_score)
 
 def _nfl_implied_points_by_team(games, live_odds=None):
   """{team_abbr: market-implied points} for these games (see _nfl_game_lines)."""
@@ -9127,28 +9137,76 @@ def api_fantasy_summary():
 
 @app.route('/api/fantasy/game/<game_id>')
 def api_fantasy_game(game_id):
-  """Your ESPN fantasy players in one NFL game, for the game page."""
+  """The fantasy side of one NFL game for the game page: every fantasy-
+  relevant player in it (projection as on Start/Sit, live points and pace,
+  and once it's final a breakdown of the miss against ESPN), flagged where
+  they're on your roster or your matchup opponent's, plus what the game is
+  worth to each of your matchups ('stakes')."""
   import espn_fantasy
-  if not espn_fantasy.config()['leagues']:
-    return jsonify({'players': []})
-  season, _ = nfl_api.get_current_week()
+  game, season, week = nfl_game_detail.find_game(game_id)
+  if not game:
+    return jsonify({'players': [], 'stakes': []})
+  state = {'Final': 'post', 'Live': 'in'}.get(game.get('status'), 'pre')
+  side_of, abbr_of = {}, {}
+  for side in ('away', 'home'):
+    t = game.get(side) or {}
+    if t.get('id') is not None:
+      side_of[int(t['id'])], abbr_of[int(t['id'])] = side, t.get('abbr')
   try:
-    _, leagues = espn_fantasy.load_all(season)
+    pool = espn_fantasy.game_players(season, week, side_of, live=state == 'in')
   except espn_fantasy.LeagueError:
-    return jsonify({'players': []})
-  out = []
+    pool = []
+  leagues = []
+  if espn_fantasy.config()['leagues']:
+    try:
+      _, leagues = espn_fantasy.load_all(season, week, pickups=False)
+    except espn_fantasy.LeagueError:
+      leagues = []
+
+  players = {p['id']: p for p in pool}
+  tags, stakes = {}, []
   for lg in leagues:
     if lg.get('error'):
       continue
-    starters = {p['id'] for p in lg['starters_now']}
-    for p in lg['players']:
-      if str(p.get('game_id')) == str(game_id):
-        live = p.get('game_state') in ('in', 'post')
-        out.append({'name': p['name'], 'pos': p['position'], 'team': p.get('team'), 'fantasy_team': lg['team_name'],
-                    'starting': p['id'] in starters, 'pts': p.get('actual') if live else None,
-                    'proj': p.get('proj'), 'injury': p.get('injury_label')})
-  out.sort(key=lambda x: (not x['starting'], -(x['proj'] or 0)))
-  return jsonify({'players': out, 'href': url_for('nfl_start_sit')})
+    opp = lg.get('opponent') or {}
+    sides = (('you', lg['players'], {p['id'] for p in lg['starters_now']}),
+             ('opp', opp.get('players') or [], set(opp.get('starter_ids') or [])))
+    stake = {'league': lg['name'], 'team': lg['team_name'], 'opp': opp.get('name'), 'you': [], 'opp_players': []}
+    for who, roster, starters in sides:
+      for p in roster:
+        if p.get('pro_team_id') not in side_of:
+          continue
+        players.setdefault(p['id'], p)      # a deep backup the pool left out
+        tags.setdefault(p['id'], []).append({'who': who, 'league': lg['name'], 'starting': p['id'] in starters})
+        if p['id'] in starters:
+          stake['you' if who == 'you' else 'opp_players'].append(p['id'])
+    if stake['you'] or stake['opp_players']:
+      stakes.append(stake)
+
+  out = []
+  for p in players.values():
+    if p['position'] not in ('QB', 'RB', 'WR', 'TE', 'K', 'D/ST'):
+      continue
+    actual = p.get('actual')
+    if p['id'] not in tags and (p['out'] or max(p.get('eff_proj') or 0, actual or 0) < 2):
+      continue
+    why = None
+    if state == 'post' and actual is not None and p.get('proj_stats') and p.get('act_stats'):
+      kicks = _nfl_kicking_context(game_id, p['pro_team_id']) if p['position'] == 'K' else None
+      why = espn_fantasy.miss_breakdown(p['position'], p['proj_stats'], p['act_stats'], p.get('espn_proj') or 0.0,
+                                        actual, kicks, abbr_of.get(p['pro_team_id']))
+    out.append({'id': p['id'], 'name': p['name'], 'pos': p['position'], 'team': abbr_of.get(p['pro_team_id']),
+                'side': side_of.get(p['pro_team_id']), 'proj': p.get('proj'), 'espn_proj': p.get('espn_proj'),
+                'lo': p.get('lo'), 'hi': p.get('hi'), 'actual': actual if state != 'pre' else None,
+                'finish': p.get('live_pts') if state == 'in' else None,
+                'injury': p.get('injury_label'), 'out': p['out'], 'why': why, 'tags': tags.get(p['id'], [])})
+  key = (lambda x: -(x['actual'] or 0)) if state != 'pre' else (lambda x: -(x['proj'] or 0))
+  out.sort(key=key)
+  by_id = {x['id']: x for x in out}
+  for st in stakes:
+    for k in ('you', 'opp_players'):
+      st[k] = [by_id[i] for i in st[k] if i in by_id]
+  return jsonify({'state': state, 'players': out, 'stakes': stakes, 'href': url_for('nfl_start_sit')})
 
 
 @app.route('/nfl/simulations')
