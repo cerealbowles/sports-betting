@@ -8182,10 +8182,15 @@ def nfl_game_detail_page(game_id):
                           ml_panel=panel, splits=_similar_games_splits(detail))
 
 def _nfl_implied_points_by_team(games, live_odds=None):
-  """{team_abbr: market-implied points} for these games. live_odds:
-  optional {game_id: odds dict} (home_spread/total_line) from the full
-  schedule pipeline; otherwise the line GamePrediction holds (updated while
-  Preview, frozen at kickoff)."""
+  """{team_abbr: market-implied points} for these games (see _nfl_game_lines)."""
+  return {a: v['implied'] for a, v in _nfl_game_lines(games, live_odds).items()}
+
+
+def _nfl_game_lines(games, live_odds=None):
+  """{team_abbr: {'spread', 'total', 'implied'}} for these games, spread from
+  that team's side (negative = favored). live_odds: optional {game_id: odds
+  dict} (home_spread/total_line) from the full schedule pipeline; otherwise
+  the line GamePrediction holds (updated while Preview, frozen at kickoff)."""
   dates = {_et_date(g.get('game_time_utc') or '') for g in games}
   preds = {}
   if dates:
@@ -8205,7 +8210,7 @@ def _nfl_implied_points_by_team(games, live_odds=None):
     for t, is_home in ((home, True), (away, False)):
       imp = nfl_fantasy.implied_team_points(spread, total, is_home)
       if imp is not None and t.get('abbr'):
-        out[t['abbr']] = imp
+        out[t['abbr']] = {'spread': spread if is_home else -spread, 'total': total, 'implied': imp}
   return out
 
 
@@ -8760,6 +8765,74 @@ def _start_sit_weather(players):
     return dict(pool.map(one, games))
 
 
+_nfl_usage_cache = {'data': None, 'ts': 0, 'season': None}
+
+
+def _nfl_season_usage(season):
+  """nfl_stats_db.get_season_usage_db(), cached 20 min like the defense
+  profile (it only changes as games go final)."""
+  cache = _nfl_usage_cache
+  if cache['data'] is None or cache['season'] != season or time.time() - cache['ts'] > 1200:
+    cache['data'], cache['ts'], cache['season'] = nfl_stats_db.get_season_usage_db(season), time.time(), season
+  return cache['data']
+
+
+def _usage_text(pos, team, u, lead=None):
+  """How a player has been used lately, one sentence for the player card,
+  from nfl_stats_db.usage_summary(); `lead` (name, carry share) is the
+  teammate with the most carries over the same games, named when he out-
+  carried this back. Context only: ESPN's projection already follows usage
+  (project_teammate_out_backtest)."""
+  r, s = u.get('recent'), u.get('season')
+  if not r or pos not in ('QB', 'RB', 'WR', 'TE'):
+    return None
+  n = r['games']
+  window = 'his last game' if n == 1 else f'his last {n} games'
+  full = s['games'] == n          # the recent window is his whole season
+  pct = lambda v: f'{round(v * 100)}%'
+  if pos == 'QB':
+    if not r['pass_att']:
+      return None
+    a, c = r['pass_att'] / n, r['rush_att'] / n
+    text = f"{a:.0f} passes and {c:.0f} runs a game over {window}"
+    if not full:
+      text += f" (season {s['pass_att'] / s['games']:.0f} and {s['rush_att'] / s['games']:.0f})"
+    return text + (f", {r['rz_rush']} of the runs inside the 20." if r['rz_rush'] else '.')
+  if pos == 'RB' and r['rush_share']:
+    text = f"{pct(r['rush_share'])} of {team} carries and {pct(r['tgt_share'] or 0)} of targets in {window}"
+    if not full:
+      text += f" (season {pct(s['rush_share'] or 0)} and {pct(s['tgt_share'] or 0)})"
+    text += f", with {r['rz_rush']} carr{'y' if r['rz_rush'] == 1 else 'ies'} inside the 20."
+    if lead and lead[1] > r['rush_share']:
+      text += f" {lead[0]} had {pct(lead[1])} of the carries."
+    return text
+  if not r['tgt_share']:
+    return None
+  text = f"{pct(r['tgt_share'])} of {team} targets in {window}"
+  if not full:
+    text += f" (season {pct(s['tgt_share'] or 0)})"
+  return text + f", with {r['deep_tgt']} deep and {r['rz_tgt']} inside the 20."
+
+
+def _line_text(team, line):
+  """The DraftKings line from one team's side, for the player card."""
+  sp, total, imp = line['spread'], line['total'], line['implied']
+  side = "in a pick'em" if not sp else f"as {abs(sp):g}-point {'favorites' if sp < 0 else 'underdogs'}"
+  return f"DraftKings has {team} scoring {imp:.1f} {side} (total {total:g})."
+
+
+def _market_text(p):
+  """The DraftKings-vs-ESPN adjustment on a QB or D/ST, appended to the
+  card's Line row (espn_fantasy._market_adj)."""
+  if not p.get('market') or abs(p.get('market_adj') or 0) < 0.05:
+    return ''
+  dk, es = p['market']
+  team = p.get('team') if p['position'] == 'QB' else p.get('opp')
+  who = 'QBs' if p['position'] == 'QB' else 'defenses'
+  return (f" ESPN has {team} at {es:.1f}; {who} have tracked DraftKings' number better this season, "
+          f"so {p['market_adj']:+.1f} to ESPN's {p['espn_proj']:.1f}.")
+
+
 def _game_time_note(c, b=lambda s: s):
   """{'flag', 'tone', 'text', 'kind', 'act_by_ms'} for one
   espn_fantasy.game_time_calls entry. `b` wraps player names (Discord bold,
@@ -8843,6 +8916,13 @@ def nfl_start_sit():
       if last and last.lower() in (n.headline or '').lower() and len(news[n.player_id]) < 3:
         news[n.player_id].append(n)
   wx_by_game = _start_sit_weather(players)
+  usage = _nfl_season_usage(season) if players else {}
+  lines = {}
+  if players and week:
+    try:
+      lines = _nfl_game_lines(nfl_api.build_week_games_light(week, season)['games'])
+    except Exception:
+      app.logger.exception('start/sit: game lines unavailable')
   cards = {}
   for p in players:
     wx = wx_by_game.get((p.get('team') if p.get('home') else p.get('opp'), p.get('kickoff_ms')))
@@ -8857,6 +8937,17 @@ def nfl_start_sit():
     p['kickoff'] = (datetime.fromtimestamp(p['kickoff_ms'] / 1000, timezone.utc).astimezone(_ET)
                     if p['kickoff_ms'] else None)
     m = p['matchup']
+    line_team = p.get('opp') if p['position'] == 'D/ST' else p.get('team')   # a defense cares about the other side's number
+    if m:
+      pct = round(m['pct'])
+      rank, side = (m['rank'], 'fewest') if pct < 0 else (m['total'] + 1 - m['rank'], 'most')
+      rank_label = f"{rank}{'th' if 11 <= rank % 100 <= 13 else {1: 'st', 2: 'nd', 3: 'rd'}.get(rank % 10, 'th')}"
+      p['matchup_text'] = (
+        f"{p.get('opp')} allows {abs(pct)}% {'fewer' if pct < 0 else 'more'} fantasy points to {m['bucket_label']} "
+        f"than average ({rank_label} {side}). "
+        + (f"F matchups have cost {p['position']}s points ESPN doesn't see: {p['matchup_adj']:+.1f} "
+           f"to ESPN's {p['espn_proj']:.1f}."
+           if p.get('matchup_adj') else "ESPN's projection already accounts for matchups like this, so it isn't changed."))
     # Everything the tap-to-open player card shows, embedded in the page so it opens instantly.
     cards[str(p['id'])] = {
       'name': p['name'], 'pos': p['position'], 'team': p.get('team'), 'opp': p.get('opp'), 'home': p.get('home'),
@@ -8866,17 +8957,17 @@ def nfl_start_sit():
       'espn_proj': p.get('espn_proj'), 'matchup_adj': p.get('matchup_adj') or None,
       'game': p.get('game_label') if p.get('game_state') in ('in', 'post') else None,
       'actual': p.get('actual') if p.get('game_state') in ('in', 'post') else None,
-      'weekly': [[w, round(v, 1)] for w, v in sorted((p.get('weekly') or {}).items())],
+      'weekly': [[w, round(v, 1), (p.get('opps') or {}).get(w)] for w, v in sorted((p.get('weekly') or {}).items())],
       'history': p.get('history') or [],
       'owned': p.get('owned'), 'owned_change': p.get('owned_change'),
+      'usage': (_usage_text(p['position'], p.get('team'),
+                            nfl_stats_db.usage_summary(usage['players'].get(str(p['id']), [])),
+                            nfl_stats_db.top_teammate(usage, p['id']) if p['position'] == 'RB' else None)
+                if usage and p['id'] and int(p['id']) > 0 else None),
+      'line': (_line_text(line_team, lines[line_team]) + _market_text(p)) if line_team in lines and not p.get('bye') else None,
       'weather': p['wx_text'],
       'rain_pts': p['rain_pts'] or None,
-      'matchup': ({'grade': m['grade'], 'tone': m['tone'],
-                   'text': f"{p.get('opp')} allows {m['pct']:+.0f}% {m['label']} vs league average ({m['rank_label']} fewest). "
-                           + (f"F matchups have cost {p['position']}s points ESPN doesn't see, so this projection is "
-                              f"{p['matchup_adj']:+.1f} from ESPN's {p['espn_proj']:.1f}."
-                              if p.get('matchup_adj') else f"This grade hasn't moved {p['position']} results off ESPN's projection, so it doesn't change it.")}
-                  if m else None),
+      'matchup': {'grade': m['grade'], 'tone': m['tone'], 'text': p['matchup_text']} if m else None,
       'news': [{'headline': n.headline, 'url': n.url, 'when': n.published_at.strftime('%a %b %-d') if n.published_at else ''}
                for n in p['news_all']],
       'espn': espn_fantasy.PLAYER_URL.format(id=p['id']) if p['id'] and int(p['id']) > 0 else None,
@@ -9571,6 +9662,58 @@ def _nfl_matchup_adjustment(season, position, opp_id):
 
 
 espn_fantasy.set_matchup_adjuster(_nfl_matchup_adjustment)
+
+
+_nfl_kicking_cache = {}
+
+
+def _nfl_kicking_context(game_id, team_id):
+  """{'fg': [(yards, made)], 'rz': red-zone drives, 'td': offensive TDs} for
+  one team's offense in one game, from play-by-play, for the kicker lines
+  on the start/sit player card; None if the game's plays aren't stored.
+  Memoized per game once stored (a finished game's plays don't change)."""
+  key = str(game_id or '')
+  if key not in _nfl_kicking_cache:
+    with app.app_context():   # start/sit loads leagues in worker threads
+      rows = (NflPlay.query
+              .filter(NflPlay.game_id == key, NflPlay.is_no_play.isnot(True),
+                      db.or_(NflPlay.is_redzone.is_(True), NflPlay.play_type.like('Field Goal%'),
+                             NflPlay.play_type.in_(('Passing Touchdown', 'Rushing Touchdown'))))
+              .order_by(NflPlay.sequence_number)
+              .with_entities(NflPlay.offense_team_id, NflPlay.drive_id, NflPlay.is_redzone,
+                             NflPlay.play_type, NflPlay.text)
+              .all()) if key else []
+    if not rows:
+      return None
+    teams = defaultdict(lambda: {'fg': [], 'rz': set(), 'td': 0})
+    for team, drive, rz, kind, txt in rows:
+      t = teams[str(team)]
+      if rz and drive:
+        t['rz'].add(drive)
+      if kind in ('Passing Touchdown', 'Rushing Touchdown'):
+        t['td'] += 1
+      elif kind.startswith('Field Goal'):
+        m = re.search(r'(\d+)\s*(?:yard|yd)', txt or '', re.I)
+        if m:
+          t['fg'].append((int(m.group(1)), kind == 'Field Goal Good'))
+    _nfl_kicking_cache[key] = {k: {**v, 'rz': len(v['rz'])} for k, v in teams.items()}
+  return _nfl_kicking_cache[key].get(str(team_id), {'fg': [], 'rz': 0, 'td': 0})
+
+
+espn_fantasy.set_kicking_context(_nfl_kicking_context)
+
+
+def _nfl_market_lines(season, week):
+  """{ESPN team id: DraftKings implied points} for espn_fantasy's market
+  adjustment (QB and D/ST projections)."""
+  with app.app_context():   # start/sit loads leagues in worker threads
+    games = nfl_api.build_week_games_light(week, season)['games']
+    lines = _nfl_game_lines(games)
+  return {int(t['id']): lines[t['abbr']]['implied']
+          for g in games for t in (g['home'], g['away']) if t.get('id') and t.get('abbr') in lines}
+
+
+espn_fantasy.set_market_lines(_nfl_market_lines)
 
 
 def _nfl_dst_card_context(team_id, opponent_team_id, season):

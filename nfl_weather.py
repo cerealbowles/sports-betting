@@ -132,7 +132,7 @@ def label(wx):
 
 
 def describe(wx):
-    """One sentence for a player card."""
+    """The kickoff forecast in one sentence for a player card."""
     if not wx:
         return None
     bits = [f"{wx['temp']}°F"]
@@ -140,7 +140,7 @@ def describe(wx):
         bits.append(f"wind {wx['wind']} mph" + (f" (gusts {wx['gust']})" if wx.get('gust') and wx['gust'] >= wx['wind'] + 8 else ''))
     if wx.get('precip_prob') is not None:
         bits.append(f"{wx['precip_prob']}% chance of precipitation")
-    return 'Kickoff forecast: ' + ', '.join(bits) + '.'
+    return ', '.join(bits) + '.'
 
 
 def game_weather(home_abbr, kickoff_utc, now=None):

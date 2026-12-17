@@ -276,12 +276,16 @@ def _team_name(team):
     return team.get('name') or f"{team.get('location', '')} {team.get('nickname', '')}".strip() or f"Team {team.get('id')}"
 
 
-def _week_points(player, season, week, source):
+def _week_entry(player, season, week, source):
     for s in player.get('stats') or []:
         if (s.get('seasonId') == season and s.get('scoringPeriodId') == week
                 and s.get('statSourceId') == source and s.get('statSplitTypeId', 1) == 1):
-            return s.get('appliedTotal')
+            return s
     return None
+
+
+def _week_points(player, season, week, source):
+    return (_week_entry(player, season, week, source) or {}).get('appliedTotal')
 
 
 # (season, position, opponent pro-team id) -> (points to add to ESPN's
@@ -306,7 +310,79 @@ def _matchup_adj(season, position, opp_id):
         return None
 
 
-def parse_roster(team, season, week, schedule, now_ms):
+# DraftKings vs ESPN on a team's score. ESPN's projected points allowed for a
+# D/ST is ESPN's own view of the offense it faces, and the DraftKings implied
+# total beats it (2026 wks 1-14, 352 games with a line: corr with points
+# scored .45 vs .36). The gap carries into QB points (about 0.9 of the gap as
+# a share of ESPN's team total) and D/ST points (about -0.16 per point); every
+# season-split walk-forward improved both, and the QB effect is separate from
+# F matchups. RB/WR/TE showed nothing that held out of sample. Shrunk ~20%
+# (project_dst_matchup_backtest).
+QB_MARKET_SHARE = 0.7
+DST_MARKET_PTS = -0.13
+
+# fn(season, week) -> {pro_team_id: DraftKings implied points}; registered by
+# app.py, which holds the lines. None means no market adjustment.
+_market_lines = None
+_MARKET_TTL = 600
+_market_cache = {}       # (season, week) -> (context, time); the same for every league
+
+
+def set_market_lines(fn):
+    global _market_lines
+    _market_lines = fn
+    _market_cache.clear()
+
+
+def _market_context(league_id, season, week, cookies, schedule):
+    """{'lines': {team: DraftKings points}, 'espn': {team: ESPN's projected
+    points}} for `week`, or None. ESPN's number for an offense is the
+    projected points allowed of the defense it faces. Cached 10 minutes."""
+    if not _market_lines:
+        return None
+    hit = _market_cache.get((season, week))
+    if hit and time.time() - hit[1] < _MARKET_TTL:
+        return hit[0]
+    ctx = _fetch_market(league_id, season, week, cookies, schedule)
+    if ctx:
+        _market_cache[(season, week)] = (ctx, time.time())
+    return ctx
+
+
+def _fetch_market(league_id, season, week, cookies, schedule):
+    try:
+        lines = _market_lines(season, week)
+        if not lines:
+            return None
+        ids = {-16000 - t for t in schedule}
+        espn = {}
+        for e in fetch_players(league_id, season, [week], cookies, ids=ids, period=week):
+            p = e.get('player') or {}
+            proj = _week_entry(p, season, week, 1)
+            game = schedule.get(p.get('proTeamId'), {}).get('games', {}).get(week)
+            if proj and game and (proj.get('stats') or {}).get('120') is not None:
+                espn[game['opp']] = proj['stats']['120']
+        return {'lines': lines, 'espn': espn}
+    except Exception as e:      # context only; never break the lineup
+        print(f'[espn-fantasy] market lines failed: {e}', flush=True)
+        return None
+
+
+def _market_adj(position, espn_proj, team_id, opp_id, market):
+    """(points to add, DraftKings points, ESPN points) for a QB (his own
+    offense) or D/ST (the offense it faces), or None."""
+    if not market or not espn_proj or position not in ('QB', 'D/ST'):
+        return None
+    side = team_id if position == 'QB' else opp_id
+    dk, es = market['lines'].get(side), market['espn'].get(side)
+    if dk is None or es is None:
+        return None
+    gap = dk - es
+    pts = QB_MARKET_SHARE * espn_proj * gap / max(es, 10.0) if position == 'QB' else DST_MARKET_PTS * gap
+    return round(pts, 2), round(dk, 1), round(es, 1)
+
+
+def parse_roster(team, season, week, schedule, now_ms, market=None):
     players = []
     for e in (team.get('roster') or {}).get('entries', []):
         ppe = e.get('playerPoolEntry') or {}
@@ -341,10 +417,12 @@ def parse_roster(team, season, week, schedule, now_ms):
         })
     for p in players:
         adj = None if p['out'] or not p['eff_proj'] else _matchup_adj(season, p['position'], p['opp_id'])
+        mkt = None if p['out'] else _market_adj(p['position'], p['eff_proj'], p['pro_team_id'], p['opp_id'], market)
         p['espn_proj'] = p['proj']
         p['matchup_adj'] = adj[0] if adj else 0.0
-        if adj:
-            p['eff_proj'] = max(0.0, p['eff_proj'] + adj[0])
+        p['market_adj'], p['market'] = (mkt[0], mkt[1:]) if mkt else (0.0, None)
+        if adj or mkt:
+            p['eff_proj'] = max(0.0, p['eff_proj'] + (adj[0] if adj else 0.0) + (mkt[0] if mkt else 0.0))
             p['proj'] = round(p['eff_proj'], 1)
     for p in players:
         # Likely range, 10th-90th percentile of the same normal beat_prob uses.
@@ -535,17 +613,173 @@ def _weekly(player, season, weeks, schedule):
     return {w: (0.0 if w not in games else (_week_points(player, season, w, 1) or 0.0)) for w in weeks}
 
 
+def _opp_label(schedule, pro_team_id, week):
+    """'vs CHI' / 'at CHI' for a team's game that week, None on a bye."""
+    g = schedule.get(pro_team_id, {}).get('games', {}).get(week)
+    if not g:
+        return None
+    return ('vs ' if g.get('home') else 'at ') + (schedule.get(g.get('opp'), {}).get('abbrev') or '?')
+
+
+def _box(stats, pos):
+    """The handful of ESPN stat ids a game breakdown needs."""
+    g = lambda k: float((stats or {}).get(k) or 0)
+    return {'tgt': g('58'), 'car': g('23'), 'rec': g('53'), 'att': g('0') if pos == 'QB' else 0.0,
+            'yds': g('42') + g('24') + (g('3') if pos == 'QB' else 0.0),
+            'td': g('43') + g('25') + (g('4') if pos == 'QB' else 0.0),
+            'int': g('20') if pos == 'QB' else 0.0, 'fum': g('72'),
+            # points before touchdowns and turnovers, full PPR
+            'base': g('53') + 0.1 * (g('42') + g('24')) + 0.04 * g('3')}
+
+
+def _pa_points(pa):
+    """ESPN's default D/ST points-allowed tiers."""
+    for cap, pts in ((0, 5), (6, 4), (13, 3), (17, 1), (27, 0), (34, -1), (45, -3)):
+        if pa <= cap:
+            return pts
+    return -5
+
+
+def _ya_points(ya):
+    """ESPN's default D/ST yards-allowed tiers."""
+    for cap, pts in ((99, 5), (199, 3), (299, 2), (349, 0), (399, -1), (449, -3), (499, -5), (549, -6)):
+        if ya <= cap:
+            return pts
+    return -7
+
+
+# fn(game_id, pro_team_id) -> {'fg': [(yards, made)], 'rz', 'td'} for that
+# team's offense in a finished game, from play-by-play. Registered by app.py
+# (the stats warehouse lives there); without it kicker lines use ESPN's
+# box score alone.
+_kicking_context = None
+
+
+def set_kicking_context(fn):
+    global _kicking_context
+    _kicking_context = fn
+
+
+def _count(v, one, many):
+    return f"{v:.0f} {one if round(v) == 1 else many}"
+
+
+def _join(words):
+    return words[0] if len(words) == 1 else ', '.join(words[:-1]) + ' and ' + words[-1]
+
+
+def miss_breakdown(pos, proj_stats, act_stats, proj_pts, act_pts, kicks=None, team=None):
+    """Why one game landed where it did against ESPN's projection, from
+    ESPN's own stat-level projection. Skill players: volume (targets,
+    carries, passes), what he did with them, touchdowns and turnovers (TDs
+    ~42% of misses, volume ~32%, efficiency ~24% in 2026,
+    project_espn_miss_decomposition). Kickers: kicks vs expected, makes and
+    misses (distances from `kicks`, see set_kicking_context) and how often
+    `team` reached the red zone. D/ST: points and yards allowed, sacks and
+    takeaways, return TDs. None of it carries over to the next week, so
+    this is a story, not a signal. Returns {'parts': [[key, text], ...],
+    'driver'} (driver: the key that moved the score most, None within 3
+    points; a 'ctx' part is a separate sentence), or None."""
+    if not proj_stats or not act_stats:
+        return None
+    n, miss = _count, act_pts - proj_pts
+    if pos == 'K':
+        g = lambda st, k: float(st.get(k) or 0)
+        fga, xpa, xpm = g(act_stats, '84'), g(act_stats, '87'), g(act_stats, '86')
+        pfga, pxpa = g(proj_stats, '84'), g(proj_stats, '87')
+        parts = [['vol', f"{n(fga, 'field goal try', 'field goal tries')} and {n(xpa, 'extra point', 'extra points')} "
+                         f"(ESPN expected {pfga:.0f} and {pxpa:.0f})"]]
+        got = []
+        if kicks and kicks['fg'] and len(kicks['fg']) == round(fga):   # ESPN's play-by-play misses the odd kick
+            made = [f"{d}" for d, ok in kicks['fg'] if ok]
+            missed = [f"{d}" for d, ok in kicks['fg'] if not ok]
+            if made:
+                got.append('made from ' + _join(made))
+            if missed:
+                got.append('missed from ' + _join(missed))
+        elif fga:
+            got.append(f"made {g(act_stats, '83'):.0f} of {fga:.0f}")
+        if xpa > xpm:
+            got.append('missed ' + ('an extra point' if xpa - xpm == 1 else f'{xpa - xpm:.0f} extra points'))
+        if got:
+            parts.append(['got', ', '.join(got)])
+        if kicks and team:
+            times = {0: 'never reached the red zone', 1: 'reached the red zone once', 2: 'reached the red zone twice'}
+            parts.append(['ctx', f"{team} scored {'no TDs' if not kicks['td'] else n(kicks['td'], 'TD', 'TDs')} and "
+                                  + times.get(kicks['rz'], f"reached the red zone {kicks['rz']} times")])
+        tries, ptries = fga + xpa, pfga + pxpa
+        v = (tries - ptries) * proj_pts / ptries if ptries else 0.0
+        pieces = {'vol': v, 'got': miss - v}
+    elif pos == 'D/ST':
+        g = lambda st, k: float(st.get(k) or 0)
+        a = {k: g(act_stats, k) for k in ('120', '127', '99', '95', '96', '98', '97', '105')}
+        p = {k: g(proj_stats, k) for k in a}
+        parts = [['pa', f"Allowed {a['120']:.0f} points and {a['127']:.0f} yards "
+                        f"(ESPN expected {p['120']:.0f} and {p['127']:.0f})"]]
+        plays = [n(a[k], one, many) for k, one, many in (
+            ('99', 'sack', 'sacks'), ('95', 'INT', 'INTs'), ('96', 'fumble recovery', 'fumble recoveries'),
+            ('98', 'safety', 'safeties'), ('97', 'blocked kick', 'blocked kicks')) if a[k]]
+        parts.append(['plays', ', '.join(plays) if plays else 'no sacks or takeaways'])
+        if a['105']:
+            parts.append(['td', n(a['105'], 'TD', 'TDs')])
+        takeaways = lambda x: x['99'] + 2 * (x['95'] + x['96'] + x['98'] + x['97'])
+        pieces = {'pa': _pa_points(a['120']) - _pa_points(p['120']) + _ya_points(a['127']) - _ya_points(p['127']),
+                  'plays': takeaways(a) - takeaways(p), 'td': 6 * (a['105'] - p['105'])}
+    elif pos in ('QB', 'RB', 'WR', 'TE'):
+        p, a = _box(proj_stats, pos), _box(act_stats, pos)
+        if pos == 'QB':
+            vol = f"{n(a['att'], 'pass', 'passes')}, {n(a['car'], 'run', 'runs')} (ESPN expected {p['att']:.0f} and {p['car']:.0f})"
+            opp = lambda b: b['att'] + b['car']
+        elif pos == 'RB':
+            vol = f"{n(a['car'], 'carry', 'carries')}, {n(a['tgt'], 'target', 'targets')} (ESPN expected {p['car']:.0f} and {p['tgt']:.0f})"
+            opp = lambda b: b['car'] + b['tgt']
+        else:
+            vol = f"{n(a['tgt'], 'target', 'targets')} (ESPN expected {p['tgt']:.0f})"
+            opp = lambda b: b['tgt']
+        got = (f"{n(a['rec'], 'catch', 'catches')}, " if pos in ('WR', 'TE') else '') + f"{a['yds']:.0f} yards"
+        to = ', '.join(([n(a['int'], 'INT', 'INTs')] if a['int'] else []) +
+                       ([n(a['fum'], 'fumble lost', 'fumbles lost')] if a['fum'] else []))
+        parts = [['vol', vol], ['got', got], ['td', 'no TD' if not a['td'] else n(a['td'], 'TD', 'TDs')]]
+        if to:
+            parts.append(['to', to])
+        v = (opp(a) - opp(p)) * p['base'] / opp(p) if opp(p) > 0 else 0.0
+        pieces = {'vol': v, 'got': a['base'] - p['base'] - v, 'td': (a['td'] - p['td']) * (4 if pos == 'QB' else 6),
+                  'to': -2 * (a['int'] + a['fum'] - p['int'] - p['fum']) if to else 0.0}
+    else:
+        return None
+    driver = None
+    if abs(miss) >= 3:
+        shown = {k for k, _ in parts}
+        same = {k: x for k, x in pieces.items() if k in shown and x * miss > 0}
+        driver = max(same, key=lambda k: abs(same[k])) if same else None
+    return {'parts': parts, 'driver': driver}
+
+
 def _history(player, season, week, schedule, n=6):
-    """The player's last `n` games before `week`: [{week, actual, proj}]
-    (bye weeks skipped; actual None if ESPN has no line, i.e. didn't play)."""
+    """The player's last `n` games before `week`: [{week, opp, actual, proj,
+    why}] (bye weeks skipped; actual None if ESPN has no line, i.e. didn't
+    play; why from miss_breakdown)."""
     games = schedule.get(player.get('proTeamId'), {}).get('games', {})
+    pos = POSITIONS.get(player.get('defaultPositionId'))
     out = []
     for w in range(week - 1, 0, -1):
         if w not in games:
             continue
-        a, pr = _week_points(player, season, w, 0), _week_points(player, season, w, 1)
-        out.append({'week': w, 'actual': round(a, 1) if a is not None else None,
-                    'proj': round(pr, 1) if pr is not None else None})
+        ae, pe = _week_entry(player, season, w, 0), _week_entry(player, season, w, 1)
+        a, pr = (ae or {}).get('appliedTotal'), (pe or {}).get('appliedTotal')
+        why = None
+        if ae and pe and a is not None:
+            kicks = None
+            if pos == 'K' and _kicking_context:
+                try:
+                    kicks = _kicking_context(games[w].get('game_id'), player.get('proTeamId'))
+                except Exception as e:      # context only; never break the page
+                    print(f'[espn-fantasy] kicking context failed: {e}', flush=True)
+            why = miss_breakdown(pos, pe.get('stats'), ae.get('stats'), pr or 0.0, a, kicks,
+                                 schedule.get(player.get('proTeamId'), {}).get('abbrev'))
+        out.append({'week': w, 'opp': _opp_label(schedule, player.get('proTeamId'), w),
+                    'actual': round(a, 1) if a is not None else None,
+                    'proj': round(pr, 1) if pr is not None else None, 'why': why})
         if len(out) == n:
             break
     return out[::-1]
@@ -571,7 +805,7 @@ def best_lineup(cands, slot_counts):
     return total, chosen
 
 
-def _fa_view(e, season, week, weeks, schedule, now_ms):
+def _fa_view(e, season, week, weeks, schedule, now_ms, market=None):
     p = e.get('player') or {}
     pro = schedule.get(p.get('proTeamId'), {})
     game = pro.get('games', {}).get(week)
@@ -584,9 +818,11 @@ def _fa_view(e, season, week, weeks, schedule, now_ms):
     if kickoff and kickoff <= now_ms:
         weekly[week] = 0.0          # this week's game already started: no help now
     espn_proj = weekly[week]
-    adj = _matchup_adj(season, POSITIONS.get(p.get('defaultPositionId')), game.get('opp')) if weekly[week] and game else None
-    if adj:
-        weekly[week] = max(0.0, weekly[week] + adj[0])
+    pos = POSITIONS.get(p.get('defaultPositionId'))
+    adj = _matchup_adj(season, pos, game.get('opp')) if weekly[week] and game else None
+    mkt = _market_adj(pos, espn_proj, p.get('proTeamId'), game.get('opp'), market) if game else None
+    if adj or mkt:
+        weekly[week] = max(0.0, weekly[week] + (adj[0] if adj else 0.0) + (mkt[0] if mkt else 0.0))
     own = p.get('ownership') or {}
     wpd = e.get('waiverProcessDate')
     history = _history(p, season, week, schedule)
@@ -599,10 +835,11 @@ def _fa_view(e, season, week, weeks, schedule, now_ms):
         'home': game.get('home') if game else None, 'kickoff_ms': kickoff,
         'weekly': weekly, 'proj': round(weekly[week], 1), 'eff_proj': weekly[week],
         'espn_proj': round(espn_proj, 1), 'matchup_adj': adj[0] if adj else 0.0,
+        'market_adj': mkt[0] if mkt else 0.0, 'market': mkt[1:] if mkt else None,
         'status': (e.get('status') or 'FREEAGENT').upper(),
         'waiver_ms': wpd if (e.get('status') or '').upper() == 'WAIVERS' else None,
         'owned': own.get('percentOwned'), 'owned_change': own.get('percentChange'),
-        'history': history,
+        'history': history, 'opps': {w: _opp_label(schedule, p.get('proTeamId'), w) for w in weeks},
     }
 
 
@@ -727,7 +964,8 @@ def free_agent_for(league_id, season, week, slot, now_ms=None):
         raw = fetch_players(league_id, season, [week], cfg['cookies_for'].get(league_id), free_agents=True, period=week)
     except LeagueError:
         return None
-    fas = [_fa_view(e, season, week, [week], schedule, now_ms) for e in raw]
+    market = _market_context(league_id, season, week, cfg['cookies_for'].get(league_id), schedule)
+    fas = [_fa_view(e, season, week, [week], schedule, now_ms, market) for e in raw]
     ok = [f for f in fas if slot in f['eligible'] and f['status'] == 'FREEAGENT' and f['eff_proj'] > 0]
     return max(ok, key=lambda f: f['eff_proj'], default=None)
 
@@ -755,16 +993,17 @@ def _load_league(league_id, season, week, cfg, schedule, now_ms, pickups, states
             ids |= {(e.get('playerPoolEntry') or {}).get('player', {}).get('id') for e in (team.get('roster') or {}).get('entries', [])}
     cookies = cfg['cookies_for'].get(league_id)
     season_weeks = list(range(1, max(week, final) + 1))
+    market = _market_context(league_id, season, week, cookies, schedule)
     try:
         future = {e['player']['id']: e['player']
                   for e in fetch_players(league_id, season, season_weeks, cookies, ids=ids - {None}, period=week)}
-        fas = [_fa_view(e, season, week, weeks, schedule, now_ms)
+        fas = [_fa_view(e, season, week, weeks, schedule, now_ms, market)
                for e in fetch_players(league_id, season, season_weeks, cookies, free_agents=True, period=week)] if pickups else []
     except LeagueError:
         future, fas = {}, []
     fas = [f for f in fas if f['eligible'] and f['position']]
     return [_team_view(raw, settings, slot_counts, teams, t, league_id, season, week, schedule, now_ms,
-                       weeks, future, fas, states or {}) for t in mine]
+                       weeks, future, fas, states or {}, market) for t in mine]
 
 
 def _attach_weekly(players, season, week, weeks, schedule, future):
@@ -774,6 +1013,7 @@ def _attach_weekly(players, season, week, weeks, schedule, future):
         f = future.get(p['id'])
         p['weekly'] = _weekly(f, season, weeks, schedule) if f else {w: 0.0 for w in weeks}
         p['history'] = _history(f, season, week, schedule) if f else []
+        p['opps'] = {w: _opp_label(schedule, p['pro_team_id'], w) for w in weeks}
         if p['injury'] in ('INJURY_RESERVE', 'SUSPENSION'):
             p['weekly'] = {w: 0.0 for w in weeks}
         p['weekly'][week] = p['eff_proj']
@@ -874,9 +1114,9 @@ def scout(decisions, opp_players, opp_starters, slot_counts, opp_total, my_pts, 
 
 
 def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week, schedule, now_ms,
-               weeks=None, future=None, fas=None, states=None):
+               weeks=None, future=None, fas=None, states=None, market=None):
     weeks, future, fas, states = weeks or [week], future or {}, fas or [], states or {}
-    players = parse_roster(mine, season, week, schedule, now_ms)
+    players = parse_roster(mine, season, week, schedule, now_ms, market)
     decisions = build_decisions(players, slot_counts)
     _attach_weekly(players, season, week, weeks, schedule, future)
     _attach_live(players, states)
@@ -886,7 +1126,7 @@ def _team_view(raw, settings, slot_counts, teams, mine, league_id, season, week,
     matchup_weeks = [w for w in matchup_weeks if w in weeks or w < week] or [week]
     opp_team = next((t for t in teams if t['id'] == opp_id), None)
     if opp_team:
-        opp_players = parse_roster(opp_team, season, week, schedule, now_ms)
+        opp_players = parse_roster(opp_team, season, week, schedule, now_ms, market)
         _attach_weekly(opp_players, season, week, weeks, schedule, future)
         _attach_live(opp_players, states)
         opp_starters = [p for p in opp_players if p['slot'] not in BENCH_SLOTS]

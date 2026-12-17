@@ -486,6 +486,87 @@ def get_player_usage_card_data_db(player_id, season, before_date=None,
     return {'recent': _summarize(recent_games), 'season': _summarize(season_games)}
 
 
+USAGE_KEYS = ('targets', 'deep_tgt', 'rz_tgt', 'rush_att', 'rz_rush', 'pass_att', 'team_targets', 'team_rushes')
+
+
+def get_season_usage_db(season):
+    """{'players': {player_id (str): [game, ...] newest first}, 'by_game':
+    {game_id: [game, ...]}, 'names': {player_id: name}} for every NFL player
+    with play-by-play splits in `season`; each game dict has USAGE_KEYS plus
+    'pid', 'gid', 'tid'. Team totals come from the same splits of every
+    teammate in that game (on that game's team, so a traded player's shares
+    stay right), which keeps shares consistent: ESPN's play-by-play misses a
+    few targets its box score counts. One query for the whole season; the
+    caller caches."""
+    from app import app as flask_app, PlayerGameStat
+
+    with flask_app.app_context():
+        rows = (PlayerGameStat.query
+                .filter(PlayerGameStat.sport == 'NFL', PlayerGameStat.season == season,
+                        PlayerGameStat.stats_json.like('%_splits%'))
+                .with_entities(PlayerGameStat.player_id, PlayerGameStat.game_id, PlayerGameStat.game_date,
+                               PlayerGameStat.team_id, PlayerGameStat.player_name, PlayerGameStat.stats_json)
+                .all())
+    games, team, names = [], defaultdict(lambda: [0, 0]), {}
+    for pid, gid, date, tid, name, raw in rows:
+        try:
+            cats = json.loads(raw) if raw else {}
+        except (TypeError, ValueError):
+            continue
+        rec, rush, pas = (cats.get(k) or {} for k in ('receiving_splits', 'rushing_splits', 'passing_splits'))
+        g = {'pid': str(pid), 'gid': gid, 'date': date, 'tid': tid,
+             'targets': rec.get('targets', 0), 'deep_tgt': rec.get('deep_tgt', 0), 'rz_tgt': rec.get('redzone_tgt', 0),
+             'rush_att': rush.get('rush_att', 0), 'rz_rush': rush.get('redzone_rush_att', 0),
+             'pass_att': pas.get('pass_att', 0)}
+        if not (g['targets'] or g['rush_att'] or g['pass_att']):
+            continue
+        games.append(g)
+        names[g['pid']] = name
+        team[(gid, tid)][0] += g['targets']
+        team[(gid, tid)][1] += g['rush_att']
+    players, by_game = defaultdict(list), defaultdict(list)
+    for g in sorted(games, key=lambda g: g['date'] or '', reverse=True):
+        g['team_targets'], g['team_rushes'] = team[(g['gid'], g['tid'])]
+        del g['date']
+        players[g['pid']].append(g)
+        by_game[g['gid']].append(g)
+    return {'players': dict(players), 'by_game': dict(by_game), 'names': names}
+
+
+def top_teammate(usage, player_id, key='rush_att', recent=3):
+    """(name, share) for the teammate with the most `key` (rush_att or
+    targets) over this player's last `recent` games, from
+    get_season_usage_db(); None without teammates."""
+    games = usage['players'].get(str(player_id), [])[:recent]
+    counts, total = defaultdict(float), 0.0
+    for g in games:
+        for t in usage['by_game'].get(g['gid'], []):
+            if t['tid'] == g['tid']:
+                total += t[key]
+                if t['pid'] != g['pid']:
+                    counts[t['pid']] += t[key]
+    if not counts or not total:
+        return None
+    best = max(counts, key=counts.get)
+    return usage['names'].get(best) or '?', counts[best] / total
+
+
+def usage_summary(games, recent=3):
+    """{'recent': {...}, 'season': {...}} totals over a player's last
+    `recent` games and all of them (get_season_usage_db() lists, newest
+    first), each with 'games' plus target and carry shares (None without
+    team volume). None for both when there are no games."""
+    def agg(gs):
+        if not gs:
+            return None
+        t = {k: sum(g[k] for g in gs) for k in USAGE_KEYS}
+        t['games'] = len(gs)
+        t['tgt_share'] = t['targets'] / t['team_targets'] if t['team_targets'] else None
+        t['rush_share'] = t['rush_att'] / t['team_rushes'] if t['team_rushes'] else None
+        return t
+    return {'recent': agg(games[:recent]), 'season': agg(games)}
+
+
 def get_team_explosiveness_db(team_id, before_date=None, limit=8):
     """This team's defense's long_plays_allowed/redzone_trips_allowed/
     redzone_tds_allowed for its last `limit` games (newest first,

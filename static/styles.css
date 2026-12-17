@@ -3937,26 +3937,43 @@ html.dm-loader-open, html.dm-loader-open body { overflow: hidden; }
 .gd-gs.post { color: var(--text-muted); }
 .gd-row.live { box-shadow: inset 3px 0 0 var(--loss); }
 
-/* Player card (bottom sheet). */
-.pc { padding: 4px 2px 12px; }
-.pc-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
-.pc-head h2 { margin: 2px 0 6px; font-size: 2rem; line-height: 1; }
-.pc-meta { font-size: 0.8rem; color: var(--text-muted); }
-.pc-proj { text-align: right; display: flex; flex-direction: column; align-items: flex-end; font-size: 0.74rem; color: var(--text-muted); }
+/* Player card (bottom sheet). The meta line shares its row with the
+   sheet's close button, so it stops short of it; name and number sit below. */
+.pc { padding: 6px 2px 12px; }
+.pc-meta { font-size: 0.8rem; color: var(--text-muted); padding-right: 44px; min-height: 22px; }
+.pc-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-end; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.pc-who { min-width: 0; }
+.pc-head h2 { margin: 0; font-size: 2rem; line-height: 1; }
+.pc-who .gd-tag { margin: 8px 6px 0 0; }
+.pc-proj { flex: none; text-align: right; display: flex; flex-direction: column; align-items: flex-end; font-size: 0.74rem; color: var(--text-muted); }
 .pc-proj .big { font-family: var(--font-display); font-stretch: 62%; font-style: italic; font-weight: 900; font-size: 2.6rem; line-height: 1; color: var(--text); }
-.pc-mu, .pc-own { font-size: 0.84rem; color: var(--text-muted); margin: 10px 0 0; }
-.pc h3 { font-size: 1.2rem; margin: 16px 0 8px; }
+.pc-facts { display: grid; gap: 8px; margin: 12px 0 0; }
+.pc-fact { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr); gap: 10px; font-size: 0.84rem; line-height: 1.45; }
+.pc-fact dt { color: var(--text-muted); font-weight: 700; }
+.pc-fact dd { margin: 0; color: var(--text); }
+.pc-sec { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 20px 0 8px; }
+.pc-sec h3 { font-size: 1.2rem; margin: 0; }
+.pc-sec span { font-size: 0.76rem; color: var(--text-muted); text-align: right; }
 .pc-bars { display: grid; gap: 6px; }
-.pc-bar { display: grid; grid-template-columns: 44px minmax(0, 1fr) 40px; gap: 8px; align-items: center; font-size: 0.8rem; }
-.pc-bar .wk { color: var(--text-muted); }
+.pc-bar { display: grid; grid-template-columns: 5.8rem minmax(0, 1fr) 2.6rem; gap: 8px; align-items: center; font-size: 0.8rem; }
+.pc-bar .wk { white-space: nowrap; font-weight: 700; }
+.pc-bar .wk span { font-weight: 400; color: var(--text-muted); }
 .pc-bar .track { position: relative; height: 12px; background: var(--surface-2); transform: skewX(var(--slant)); }
 .pc-bar .track i { position: absolute; left: 0; top: 0; bottom: 0; }
 .pc-bar .track i.up { background: var(--win); }
 .pc-bar .track i.dn { background: var(--navy-2); }
 .pc-bar .track i.proj { background: var(--stat); }
 .pc-bar .track b { position: absolute; top: -3px; bottom: -3px; width: 3px; background: var(--orange); }
-.pc-bar .val { text-align: right; font-weight: 700; }
-.pc-key { font-size: 0.72rem; color: var(--text-muted); margin: 6px 0 0; }
+.pc-bar.bye .track { background: none; border-top: 1px dashed var(--line); height: 0; }
+.pc-bar .val { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pc-bar .why { grid-column: 1 / -1; margin: 0 0 6px; font-size: 0.74rem; line-height: 1.35; color: var(--text-muted); }
+.pc-bar .why b { color: var(--text); font-weight: 700; }
+.pc-key { font-size: 0.72rem; color: var(--text-muted); margin: 8px 0 0; }
+.pc-key i, .pc-key b { display: inline-block; vertical-align: -1px; transform: skewX(var(--slant)); }
+.pc-key i { width: 10px; height: 10px; margin: 0 4px 0 12px; }
+.pc-key i.up { background: var(--win); }
+.pc-key i.dn { background: var(--navy-2); }
+.pc-key b { width: 3px; height: 12px; margin-right: 5px; background: var(--orange); vertical-align: -2px; }
 .pc-news { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .pc-news li { display: flex; flex-direction: column; }
 .pc-news a { color: var(--text); font-weight: 600; padding: 4px 0; }

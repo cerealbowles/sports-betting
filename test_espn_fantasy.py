@@ -297,6 +297,45 @@ class TestMatchupAdjust(unittest.TestCase):
         self.assertEqual(players[0]['eff_proj'], 20.0)
 
 
+class TestMarketAdjust(unittest.TestCase):
+    """DraftKings implied totals vs ESPN's projected team points: QBs and D/STs only."""
+    # QB P1 is on team 3 (facing 4); D/ST P8 is on team 9 (facing 10).
+    MARKET = {'lines': {3: 27.0, 4: 20.0, 10: 15.0}, 'espn': {3: 24.0, 4: 21.0, 10: 21.0}}
+
+    def tearDown(self):
+        ef.set_matchup_adjuster(None)
+
+    def test_qb_and_dst_move_by_the_gap(self):
+        players = {p['id']: p for p in ef.parse_roster({'roster': {'entries': roster()}}, SEASON, WEEK, SCHEDULE,
+                                                       NOW_MS, self.MARKET)}
+        qb, dst = players[1], players[8]
+        self.assertAlmostEqual(qb['market_adj'], round(0.7 * 20.0 * 3 / 24.0, 2))   # +1.75
+        self.assertEqual((qb['espn_proj'], qb['eff_proj'], qb['market']), (20.0, 21.75, (27.0, 24.0)))
+        self.assertAlmostEqual(dst['market_adj'], round(-0.13 * (15.0 - 21.0), 2))  # opponent 6 below ESPN: +0.78
+        self.assertEqual(dst['market'], (15.0, 21.0))
+        # Everyone else is untouched.
+        self.assertEqual((players[2]['market_adj'], players[2]['eff_proj']), (0.0, 15.0))
+
+    def test_stacks_with_the_f_matchup(self):
+        ef.set_matchup_adjuster(lambda season, pos, opp: (-1.7, 'F') if pos == 'QB' else None)
+        qb = ef.parse_roster({'roster': {'entries': roster()}}, SEASON, WEEK, SCHEDULE, NOW_MS, self.MARKET)[0]
+        self.assertAlmostEqual(qb['eff_proj'], 20.0 - 1.7 + 1.75)
+
+    def test_no_line_or_no_market_leaves_espn(self):
+        self.assertIsNone(ef._market_adj('QB', 20.0, 5, 6, self.MARKET))
+        self.assertIsNone(ef._market_adj('RB', 15.0, 3, 4, self.MARKET))
+        self.assertIsNone(ef._market_adj('QB', 20.0, 3, 4, None))
+        self.assertEqual(ef.parse_roster({'roster': {'entries': roster()}}, SEASON, WEEK, SCHEDULE, NOW_MS)[0]['eff_proj'], 20.0)
+
+    def test_free_agent_dst(self):
+        e = {'status': 'FREEAGENT', 'player': {'id': -16009, 'fullName': 'D/ST', 'defaultPositionId': 16,
+             'proTeamId': 9, 'eligibleSlots': ELIG[16], 'stats': [{'seasonId': SEASON, 'scoringPeriodId': WEEK,
+             'statSourceId': 1, 'statSplitTypeId': 1, 'appliedTotal': 6.0}]}}
+        f = ef._fa_view(e, SEASON, WEEK, [WEEK], SCHEDULE, NOW_MS, self.MARKET)
+        self.assertEqual((f['espn_proj'], f['market_adj'], f['market']), (6.0, 0.78, (15.0, 21.0)))
+        self.assertAlmostEqual(f['eff_proj'], 6.78)
+
+
 EARLY = NOW_MS + 2 * 3600 * 1000            # a 1:00 game two hours out
 LATE = EARLY + (3 * 60 + 25) * 60 * 1000    # the 4:25 game; its inactives land after 1:00 locks
 
@@ -447,6 +486,113 @@ class TestScout(unittest.TestCase):
         n, pts = ef._left(ps)
         self.assertEqual(n, 2)
         self.assertEqual(pts, round(6.0 + ps[2]['live_pts'], 1))
+
+
+class TestPlayerCardRows(unittest.TestCase):
+    """Usage and DraftKings line rows on the start/sit player card."""
+
+    @classmethod
+    def tearDownClass(cls):
+        # Importing app registers its stats-warehouse hooks; keep other tests on ESPN alone.
+        for hook in (ef.set_matchup_adjuster, ef.set_kicking_context, ef.set_market_lines):
+            hook(None)
+
+    @staticmethod
+    def game(tgt=0, deep=0, rz_tgt=0, car=0, rz=0, att=0, team_tgt=30, team_car=25):
+        return {'targets': tgt, 'deep_tgt': deep, 'rz_tgt': rz_tgt, 'rush_att': car, 'rz_rush': rz,
+                'pass_att': att, 'team_targets': team_tgt, 'team_rushes': team_car}
+
+    def test_usage_summary_windows_and_shares(self):
+        import nfl_stats_db
+        games = [self.game(tgt=9, deep=2, rz_tgt=1), self.game(tgt=6), self.game(tgt=6), self.game(tgt=3, team_tgt=40)]
+        u = nfl_stats_db.usage_summary(games)
+        self.assertEqual((u['recent']['games'], u['recent']['targets']), (3, 21))
+        self.assertAlmostEqual(u['recent']['tgt_share'], 21 / 90)
+        self.assertAlmostEqual(u['season']['tgt_share'], 24 / 130)
+        self.assertEqual(nfl_stats_db.usage_summary([]), {'recent': None, 'season': None})
+
+    def test_usage_text(self):
+        import app, nfl_stats_db
+        wr = nfl_stats_db.usage_summary([self.game(tgt=9, deep=2, rz_tgt=1)] * 3 + [self.game(tgt=3)])
+        self.assertEqual(app._usage_text('WR', 'DAL', wr),
+                         '30% of DAL targets in his last 3 games (season 25%), with 6 deep and 3 inside the 20.')
+        rb = nfl_stats_db.usage_summary([self.game(tgt=3, car=15, rz=1)])
+        self.assertEqual(app._usage_text('RB', 'LAR', rb),
+                         '60% of LAR carries and 10% of targets in his last game, with 1 carry inside the 20.')
+        qb = nfl_stats_db.usage_summary([self.game(att=33, car=4)] * 2)
+        self.assertEqual(app._usage_text('QB', 'BUF', qb), '33 passes and 4 runs a game over his last 2 games.')
+        self.assertIsNone(app._usage_text('K', 'BUF', qb))
+        self.assertIsNone(app._usage_text('WR', 'BUF', nfl_stats_db.usage_summary([])))
+
+    def test_lead_back_named_when_he_out_carries(self):
+        import app, nfl_stats_db
+        g = lambda pid, gid, car: dict(self.game(car=car, team_car=20), pid=pid, gid=gid, tid=14)
+        usage = {'players': {'1': [g('1', 'a', 4), g('1', 'b', 6)]},
+                 'by_game': {'a': [g('1', 'a', 4), g('2', 'a', 14), g('3', 'a', 2)],
+                             'b': [g('1', 'b', 6), g('2', 'b', 12), g('3', 'b', 2)]},
+                 'names': {'2': 'Blake Corum'}}
+        lead = nfl_stats_db.top_teammate(usage, 1)
+        self.assertEqual(lead, ('Blake Corum', 26 / 40))
+        text = app._usage_text('RB', 'LAR', nfl_stats_db.usage_summary(usage['players']['1']), lead)
+        self.assertTrue(text.endswith('Blake Corum had 65% of the carries.'), text)
+        # The lead back himself gets no mention.
+        self.assertNotIn('had', app._usage_text('RB', 'LAR', nfl_stats_db.usage_summary(usage['players']['1']),
+                                                ('Someone', 0.1)))
+
+    def test_miss_breakdown(self):
+        proj = {'23': 14.2, '58': 4.8, '53': 3.6, '24': 61, '42': 28, '25': 0.6, '43': 0.1}
+        act = {'23': 4, '58': 2, '53': 1, '24': 11, '42': 4}
+        w = ef.miss_breakdown('RB', proj, act, 16.0, 2.5)
+        self.assertEqual(w['parts'], [['vol', '4 carries, 2 targets (ESPN expected 14 and 5)'],
+                                      ['got', '15 yards'], ['td', 'no TD']])
+        self.assertEqual(w['driver'], 'vol')
+        # Close to the projection: nothing singled out.
+        self.assertIsNone(ef.miss_breakdown('RB', proj, proj, 16.0, 15.0)['driver'])
+        # A QB undone by interceptions.
+        qb_p = {'0': 34, '1': 22, '3': 240, '4': 1.6, '20': 0.7, '23': 3, '24': 12}
+        qb_a = {'0': 33, '1': 21, '3': 235, '4': 1, '20': 3, '23': 3, '24': 10}
+        w = ef.miss_breakdown('QB', qb_p, qb_a, 17.0, 6.8)
+        self.assertEqual((w['parts'][0][1], w['parts'][-1], w['driver']),
+                         ('33 passes, 3 runs (ESPN expected 34 and 3)', ['to', '3 INTs'], 'to'))
+        self.assertIsNone(ef.miss_breakdown('QB', {}, qb_a, 17.0, 6.8))
+
+    def test_kicker_breakdown(self):
+        proj = {'83': 2.1, '84': 2.3, '86': 2.5, '87': 2.6}
+        act = {'83': 0, '84': 1, '85': 1, '87': 1, '86': 1}
+        kicks = {'fg': [(52, False)], 'rz': 0, 'td': 1}
+        w = ef.miss_breakdown('K', proj, act, 9.9, 1.0, kicks, 'PIT')
+        self.assertEqual(w['parts'], [['vol', '1 field goal try and 1 extra point (ESPN expected 2 and 3)'],
+                                      ['got', 'missed from 52'], ['ctx', 'PIT scored 1 TD and never reached the red zone']])
+        self.assertEqual(w['driver'], 'vol')
+        kicks = {'fg': [(28, True), (22, True), (47, False)], 'rz': 5, 'td': 3}
+        w = ef.miss_breakdown('K', proj, dict(act, **{'83': 2, '84': 3, '87': 3, '86': 2}), 9.9, 9.0, kicks, 'JAX')
+        self.assertEqual(w['parts'][1:], [['got', 'made from 28 and 22, missed from 47, missed an extra point'],
+                                          ['ctx', 'JAX scored 3 TDs and reached the red zone 5 times']])
+        self.assertIsNone(w['driver'])
+        # Without play-by-play, or when it's missing a kick, the box score's makes.
+        self.assertEqual(ef.miss_breakdown('K', proj, act, 9.9, 1.0)['parts'][1], ['got', 'made 0 of 1'])
+        short = {'fg': [(52, True), (53, True)], 'rz': 1, 'td': 2}
+        w = ef.miss_breakdown('K', proj, {'83': 2, '84': 3, '87': 2, '86': 2}, 9.9, 12.0, short, 'WSH')
+        self.assertEqual(w['parts'][1:], [['got', 'made 2 of 3'], ['ctx', 'WSH scored 2 TDs and reached the red zone once']])
+
+    def test_dst_breakdown(self):
+        proj = {'120': 26.7, '127': 317, '99': 2.1, '95': 0.7, '96': 0.4, '105': 0.16}
+        act = {'120': 10, '127': 276, '99': 2, '95': 2, '96': 1}
+        w = ef.miss_breakdown('D/ST', proj, act, 4.7, 13.0)
+        self.assertEqual(w['parts'], [['pa', 'Allowed 10 points and 276 yards (ESPN expected 27 and 317)'],
+                                      ['plays', '2 sacks, 2 INTs, 1 fumble recovery']])
+        self.assertEqual(w['driver'], 'pa')
+        self.assertEqual((ef._pa_points(0), ef._pa_points(14), ef._pa_points(46)), (5, 1, -5))
+        self.assertEqual((ef._ya_points(99), ef._ya_points(350), ef._ya_points(600)), (5, -1, -7))
+        quiet = ef.miss_breakdown('D/ST', proj, {'120': 31, '127': 410, '105': 1}, 4.7, 2.0)
+        self.assertEqual(quiet['parts'][1:], [['plays', 'no sacks or takeaways'], ['td', '1 TD']])
+
+    def test_line_text(self):
+        import app
+        self.assertEqual(app._line_text('LAR', {'spread': -3.5, 'total': 51.5, 'implied': 27.5}),
+                         'DraftKings has LAR scoring 27.5 as 3.5-point favorites (total 51.5).')
+        self.assertEqual(app._line_text('NYJ', {'spread': 0.0, 'total': 44.0, 'implied': 22.0}),
+                         "DraftKings has NYJ scoring 22.0 in a pick'em (total 44).")
 
 
 if __name__ == '__main__':
