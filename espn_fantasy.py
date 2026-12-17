@@ -273,7 +273,7 @@ def game_players(season, week, team_ids, live=False):
         raw = [fresh.get(p['id']) or p for p in raw]
     cfg = config()
     lid = cfg['leagues'][0] if cfg['leagues'] else None
-    market = _market_context(lid, season, week, cfg['cookies_for'].get(lid), schedule) if lid else None
+    market = _market_context(lid, season, week, cfg['cookies_for'].get(lid) if lid else None, schedule)
     players = parse_roster({'roster': {'entries': [{'playerPoolEntry': {'player': p}} for p in raw]}},
                            season, week, schedule, time.time() * 1000, market)
     _attach_live(players, game_states(season, week) if live else {})
@@ -371,11 +371,28 @@ def _matchup_adj(season, position, opp_id):
 QB_MARKET_SHARE = 0.7
 DST_MARKET_PTS = -0.13
 
+# DraftKings player props vs ESPN's stat projection (nfl_props). The closing
+# line beats ESPN on yardage and ties on catches; moving each projected stat
+# this share of the way to the line improved projections in all 14 weeks of
+# 2026 on top of the F-matchup and team-total adjustments (mean miss -0.09
+# pts, most for RBs). Touchdowns stay ESPN's: there it's the better number.
+# Points per stat are full PPR. Capped as a guard against a stale line; the
+# 1st-99th percentile in the backtest was -1.9 to +1.0.
+PROP_SHARE = {'pyd': 1.0, 'int': 1.0, 'ryd': 0.7, 'wyd': 0.4, 'rec': 0.5}
+PROP_PTS = {'pyd': 0.04, 'int': -2.0, 'ryd': 0.1, 'wyd': 0.1, 'rec': 1.0}
+PROP_ESPN_STAT = {'pyd': '3', 'int': '20', 'ryd': '24', 'wyd': '42', 'rec': '53'}
+PROP_CAP = 3.0
+
 # fn(season, week) -> {pro_team_id: DraftKings implied points}; registered by
 # app.py, which holds the lines. None means no market adjustment.
 _market_lines = None
 _MARKET_TTL = 600
 _market_cache = {}       # (season, week) -> (context, time); the same for every league
+
+
+# fn(event ids) -> {ESPN athlete id: {stat: DraftKings line}}; registered by
+# app.py (nfl_props). None means no prop adjustment.
+_prop_lines = None
 
 
 def set_market_lines(fn):
@@ -384,11 +401,18 @@ def set_market_lines(fn):
     _market_cache.clear()
 
 
+def set_prop_lines(fn):
+    global _prop_lines
+    _prop_lines = fn
+    _market_cache.clear()
+
+
 def _market_context(league_id, season, week, cookies, schedule):
     """{'lines': {team: DraftKings points}, 'espn': {team: ESPN's projected
-    points}} for `week`, or None. ESPN's number for an offense is the
-    projected points allowed of the defense it faces. Cached 10 minutes."""
-    if not _market_lines:
+    points}, 'props': {player: {stat: DraftKings line}}} for `week`, or None.
+    ESPN's number for an offense is the projected points allowed of the
+    defense it faces. Cached 10 minutes."""
+    if not _market_lines and not _prop_lines:
         return None
     hit = _market_cache.get((season, week))
     if hit and time.time() - hit[1] < _MARKET_TTL:
@@ -400,22 +424,28 @@ def _market_context(league_id, season, week, cookies, schedule):
 
 
 def _fetch_market(league_id, season, week, cookies, schedule):
+    ctx = {'lines': {}, 'espn': {}, 'props': {}}
+    if _prop_lines:
+        try:
+            ctx['props'] = _prop_lines({(t.get('games') or {}).get(week, {}).get('game_id')
+                                        for t in schedule.values()} - {None}) or {}
+        except Exception as e:      # context only; never break the lineup
+            print(f'[espn-fantasy] prop lines failed: {e}', flush=True)
     try:
-        lines = _market_lines(season, week)
-        if not lines:
-            return None
-        ids = {-16000 - t for t in schedule}
-        espn = {}
-        for e in fetch_players(league_id, season, [week], cookies, ids=ids, period=week):
-            p = e.get('player') or {}
-            proj = _week_entry(p, season, week, 1)
-            game = schedule.get(p.get('proTeamId'), {}).get('games', {}).get(week)
-            if proj and game and (proj.get('stats') or {}).get('120') is not None:
-                espn[game['opp']] = proj['stats']['120']
-        return {'lines': lines, 'espn': espn}
+        lines = _market_lines(season, week) if _market_lines and league_id else None
+        if lines:
+            ids = {-16000 - t for t in schedule}
+            espn = {}
+            for e in fetch_players(league_id, season, [week], cookies, ids=ids, period=week):
+                p = e.get('player') or {}
+                proj = _week_entry(p, season, week, 1)
+                game = schedule.get(p.get('proTeamId'), {}).get('games', {}).get(week)
+                if proj and game and (proj.get('stats') or {}).get('120') is not None:
+                    espn[game['opp']] = proj['stats']['120']
+            ctx['lines'], ctx['espn'] = lines, espn
     except Exception as e:      # context only; never break the lineup
         print(f'[espn-fantasy] market lines failed: {e}', flush=True)
-        return None
+    return ctx if ctx['lines'] or ctx['props'] else None
 
 
 def _market_adj(position, espn_proj, team_id, opp_id, market):
@@ -424,12 +454,30 @@ def _market_adj(position, espn_proj, team_id, opp_id, market):
     if not market or not espn_proj or position not in ('QB', 'D/ST'):
         return None
     side = team_id if position == 'QB' else opp_id
-    dk, es = market['lines'].get(side), market['espn'].get(side)
+    dk, es = (market.get('lines') or {}).get(side), (market.get('espn') or {}).get(side)
     if dk is None or es is None:
         return None
     gap = dk - es
     pts = QB_MARKET_SHARE * espn_proj * gap / max(es, 10.0) if position == 'QB' else DST_MARKET_PTS * gap
     return round(pts, 2), round(dk, 1), round(es, 1)
+
+
+def _props_adj(player, season, week, market):
+    """(points to add, [(stat, DraftKings line, ESPN's projected stat)]) for
+    a player DraftKings has prop lines on, or None."""
+    lines = ((market or {}).get('props') or {}).get(player.get('id'))
+    stats = (_week_entry(player, season, week, 1) or {}).get('stats')
+    if not lines or not stats:
+        return None
+    pts, detail = 0.0, []
+    for k in PROP_SHARE:
+        if k in lines:
+            es = float(stats.get(PROP_ESPN_STAT[k]) or 0)
+            pts += PROP_SHARE[k] * PROP_PTS[k] * (lines[k] - es)
+            detail.append((k, lines[k], round(es, 1)))
+    if not detail:
+        return None
+    return round(max(-PROP_CAP, min(PROP_CAP, pts)), 2), detail
 
 
 def parse_roster(team, season, week, schedule, now_ms, market=None):
@@ -447,6 +495,7 @@ def parse_roster(team, season, week, schedule, now_ms, market=None):
         kickoff = game.get('kickoff_ms') if game else None
         locked = bool(ppe.get('lineupLocked')) or bool(kickoff and kickoff <= now_ms)
         out = injury in OUT_STATUSES or bye
+        prp = None if out or not proj else _props_adj(p, season, week, market)
         players.append({
             'id': p.get('id'), 'name': p.get('fullName', '?'), 'position': pos,
             'pro_team_id': p.get('proTeamId'), 'team': pro.get('abbrev'),
@@ -464,6 +513,7 @@ def parse_roster(team, season, week, schedule, now_ms, market=None):
             'kickoff_ms': kickoff,
             'owned': (p.get('ownership') or {}).get('percentOwned'),
             'owned_change': (p.get('ownership') or {}).get('percentChange'),
+            'props_adj': prp[0] if prp else 0.0, 'props': prp[1] if prp else None,
         })
     for p in players:
         adj = None if p['out'] or not p['eff_proj'] else _matchup_adj(season, p['position'], p['opp_id'])
@@ -471,8 +521,9 @@ def parse_roster(team, season, week, schedule, now_ms, market=None):
         p['espn_proj'] = p['proj']
         p['matchup_adj'] = adj[0] if adj else 0.0
         p['market_adj'], p['market'] = (mkt[0], mkt[1:]) if mkt else (0.0, None)
-        if adj or mkt:
-            p['eff_proj'] = max(0.0, p['eff_proj'] + (adj[0] if adj else 0.0) + (mkt[0] if mkt else 0.0))
+        if adj or mkt or p['props_adj']:
+            p['eff_proj'] = max(0.0, p['eff_proj'] + (adj[0] if adj else 0.0) + (mkt[0] if mkt else 0.0)
+                                + p['props_adj'])
             p['proj'] = round(p['eff_proj'], 1)
     for p in players:
         # Likely range, 10th-90th percentile of the same normal beat_prob uses.
@@ -871,8 +922,10 @@ def _fa_view(e, season, week, weeks, schedule, now_ms, market=None):
     pos = POSITIONS.get(p.get('defaultPositionId'))
     adj = _matchup_adj(season, pos, game.get('opp')) if weekly[week] and game else None
     mkt = _market_adj(pos, espn_proj, p.get('proTeamId'), game.get('opp'), market) if game else None
-    if adj or mkt:
-        weekly[week] = max(0.0, weekly[week] + (adj[0] if adj else 0.0) + (mkt[0] if mkt else 0.0))
+    prp = _props_adj(p, season, week, market) if weekly[week] and game else None
+    if adj or mkt or prp:
+        weekly[week] = max(0.0, weekly[week] + (adj[0] if adj else 0.0) + (mkt[0] if mkt else 0.0)
+                           + (prp[0] if prp else 0.0))
     own = p.get('ownership') or {}
     wpd = e.get('waiverProcessDate')
     history = _history(p, season, week, schedule)
@@ -886,6 +939,7 @@ def _fa_view(e, season, week, weeks, schedule, now_ms, market=None):
         'weekly': weekly, 'proj': round(weekly[week], 1), 'eff_proj': weekly[week],
         'espn_proj': round(espn_proj, 1), 'matchup_adj': adj[0] if adj else 0.0,
         'market_adj': mkt[0] if mkt else 0.0, 'market': mkt[1:] if mkt else None,
+        'props_adj': prp[0] if prp else 0.0, 'props': prp[1] if prp else None,
         'status': (e.get('status') or 'FREEAGENT').upper(),
         'waiver_ms': wpd if (e.get('status') or '').upper() == 'WAIVERS' else None,
         'owned': own.get('percentOwned'), 'owned_change': own.get('percentChange'),

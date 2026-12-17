@@ -12,6 +12,7 @@
     {%- if p.wx_chip %} · <span class="gd-tag {{ p.wx_chip[1] }}" title="Kickoff forecast: {{ p.wx_text }}{% if p.rain_pts %} Rain has cost skill players about 1.3 points vs ESPN's projection; this game: {{ '%+.1f' | format(p.rain_pts) }}.{% endif %}">{{ p.wx_chip[0] }}</span>{% endif %}
     {%- if p.matchup %} · <span class="gd-grade {{ p.matchup.tone }}" title="{{ p.matchup_text }}">{{ p.matchup.grade }} matchup{% if p.matchup_adj %} {{ '%+.1f' | format(p.matchup_adj) }}{% endif %}</span>{% endif %}
     {%- if p.market_adj and p.market_adj | abs >= 0.05 %} · <span class="gd-grade {{ 'good' if p.market_adj > 0 else 'bad' }}" title="DraftKings has {{ p.team if p.position == 'QB' else p.opp }} at {{ p.market[0] }}, ESPN at {{ p.market[1] }}; counted {{ '%+.1f' | format(p.market_adj) }}.">Line {{ '%+.1f' | format(p.market_adj) }}</span>{% endif %}
+    {%- if p.props_adj and p.props_adj | abs >= 0.1 %} · <span class="gd-grade {{ 'good' if p.props_adj > 0 else 'bad' }}" title="DraftKings player lines vs ESPN's projected stats; counted {{ '%+.1f' | format(p.props_adj) }}.">Props {{ '%+.1f' | format(p.props_adj) }}</span>{% endif %}
 {%- endmacro %}
 {# Tale of the tape: one stat for both players, bars growing out from the
    center label, the side with the edge highlighted. #}
@@ -338,6 +339,7 @@ ESPN_SWID_2={&lt;that login's SWID&gt;}</pre>
         var facts = '';
         if (c.usage) facts += fact('Usage', esc(c.usage));
         if (c.line) facts += fact('Line', esc(c.line));
+        if (c.props) facts += fact('Props', esc(c.props));
         if (c.matchup) facts += fact('Matchup', '<span class="gd-grade ' + esc(c.matchup.tone) + '">' + esc(c.matchup.grade) + '</span> ' + esc(c.matchup.text));
         if (c.weather) facts += fact('Kickoff', esc(c.weather) + (c.rain_pts ? ' Rain has cost skill players about 1.3 points vs ESPN\'s projection; here that\'s ' + (c.rain_pts > 0 ? '+' : '') + c.rain_pts.toFixed(1) + '.' : ''));
         if (c.owned != null) facts += fact('Rostered', esc(Math.round(c.owned)) + '% of ESPN leagues' + (Math.abs(c.owned_change || 0) >= 0.05 ? ', ' + (c.owned_change > 0 ? 'up ' : 'down ') + esc(Math.abs(c.owned_change).toFixed(1)) + ' this week' : ''));

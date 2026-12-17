@@ -336,6 +336,70 @@ class TestMarketAdjust(unittest.TestCase):
         self.assertAlmostEqual(f['eff_proj'], 6.78)
 
 
+class TestPropsAdjust(unittest.TestCase):
+    """DraftKings player lines move ESPN's projected stats part of the way."""
+    # RB P2: ESPN projects 70 rush yds, 3 catches, 20 rec yds.
+    STATS = {'24': 70.0, '53': 3.0, '42': 20.0}
+    MARKET = {'lines': {}, 'espn': {}, 'props': {2: {'ryd': 60.5, 'rec': 2.5, 'wyd': 24.5}}}
+
+    def tearDown(self):
+        ef.set_prop_lines(None)
+        ef._market_cache.clear()
+
+    def roster(self):
+        entries = roster()
+        entries[1]['playerPoolEntry']['player']['stats'][0]['stats'] = dict(self.STATS)
+        return entries
+
+    def test_rb_moves_toward_the_lines(self):
+        players = {p['id']: p for p in ef.parse_roster({'roster': {'entries': self.roster()}}, SEASON, WEEK, SCHEDULE,
+                                                       NOW_MS, self.MARKET)}
+        rb = players[2]
+        want = 0.7 * 0.1 * (60.5 - 70) + 0.4 * 0.1 * (24.5 - 20) + 0.5 * 1.0 * (2.5 - 3)   # -0.665 + 0.18 - 0.25
+        self.assertAlmostEqual(rb['props_adj'], round(want, 2))
+        self.assertAlmostEqual(rb['eff_proj'], 15.0 + round(want, 2))
+        self.assertEqual(rb['props'], [('ryd', 60.5, 70.0), ('wyd', 24.5, 20.0), ('rec', 2.5, 3.0)])
+        self.assertEqual((players[4]['props_adj'], players[4]['props']), (0.0, None))   # no lines: untouched
+
+    def test_out_player_and_missing_stats_are_left_alone(self):
+        entries = self.roster()
+        entries[1]['injuryStatus'] = 'OUT'
+        rb = ef.parse_roster({'roster': {'entries': entries}}, SEASON, WEEK, SCHEDULE, NOW_MS, self.MARKET)[1]
+        self.assertEqual((rb['props_adj'], rb['eff_proj']), (0.0, 0.0))
+        rb = ef.parse_roster({'roster': {'entries': roster()}}, SEASON, WEEK, SCHEDULE, NOW_MS, self.MARKET)[1]
+        self.assertEqual((rb['props_adj'], rb['eff_proj']), (0.0, 15.0))      # ESPN gave no stat line
+
+    def test_capped(self):
+        market = {'props': {2: {'ryd': 200.5}}}
+        rb = ef.parse_roster({'roster': {'entries': self.roster()}}, SEASON, WEEK, SCHEDULE, NOW_MS, market)[1]
+        self.assertEqual(rb['props_adj'], ef.PROP_CAP)
+
+    def test_free_agent(self):
+        e = {'status': 'FREEAGENT', 'player': dict(self.roster()[1]['playerPoolEntry']['player'])}
+        f = ef._fa_view(e, SEASON, WEEK, [WEEK], SCHEDULE, NOW_MS, self.MARKET)
+        self.assertAlmostEqual(f['eff_proj'], 15.0 + f['props_adj'])
+        self.assertLess(f['props_adj'], 0)
+
+    def test_context_without_team_lines(self):
+        seen = []
+        ef.set_prop_lines(lambda ids: seen.append(set(ids)) or {2: {'rec': 2.5}})
+        ctx = ef._market_context(None, SEASON, WEEK, None, SCHEDULE)
+        self.assertEqual(ctx['props'], {2: {'rec': 2.5}})
+        self.assertTrue({'903', '904', '919'} <= seen[0])          # this week's games (other tests add more)
+        ef.set_prop_lines(lambda ids: {})
+        self.assertIsNone(ef._market_context(None, SEASON, WEEK, None, SCHEDULE))
+
+    def test_card_text(self):
+        import app
+        p = {'props': [('ryd', 60.5, 70.0), ('rec', 2.5, 3.04)], 'props_adj': -0.92, 'espn_proj': 15.0}
+        self.assertEqual(app._props_text(p), "DraftKings: 60.5 rush yds (ESPN 70), 2.5 catches (ESPN 3.0). These lines have "
+                                             "beaten ESPN's stat projections this season, so -0.9 to ESPN's 15.0.")
+        self.assertIn('in line with ESPN', app._props_text(dict(p, props_adj=0.01)))
+        self.assertIsNone(app._props_text({'props': None}))
+        for hook in (ef.set_matchup_adjuster, ef.set_kicking_context, ef.set_market_lines, ef.set_prop_lines):
+            hook(None)
+
+
 EARLY = NOW_MS + 2 * 3600 * 1000            # a 1:00 game two hours out
 LATE = EARLY + (3 * 60 + 25) * 60 * 1000    # the 4:25 game; its inactives land after 1:00 locks
 
@@ -494,7 +558,7 @@ class TestPlayerCardRows(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         # Importing app registers its stats-warehouse hooks; keep other tests on ESPN alone.
-        for hook in (ef.set_matchup_adjuster, ef.set_kicking_context, ef.set_market_lines):
+        for hook in (ef.set_matchup_adjuster, ef.set_kicking_context, ef.set_market_lines, ef.set_prop_lines):
             hook(None)
 
     @staticmethod
@@ -601,7 +665,7 @@ class TestGameFantasy(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls):
-        for hook in (ef.set_matchup_adjuster, ef.set_kicking_context, ef.set_market_lines):
+        for hook in (ef.set_matchup_adjuster, ef.set_kicking_context, ef.set_market_lines, ef.set_prop_lines):
             hook(None)
 
     @staticmethod

@@ -60,6 +60,7 @@ import injuries_api
 import espn_fantasy
 import market_anchor
 import nfl_weather
+import nfl_props
 import market_edge_calibration
 import spread_proxy
 import spread_model
@@ -8843,6 +8844,25 @@ def _market_text(p):
           f"so {p['market_adj']:+.1f} to ESPN's {p['espn_proj']:.1f}.")
 
 
+_PROP_LABELS = {'pyd': ('pass yds', 0), 'int': ('INT', 1), 'ryd': ('rush yds', 0), 'wyd': ('rec yds', 0),
+                'rec': ('catches', 1)}
+
+
+def _props_text(p):
+  """The card's Props row: DraftKings' player lines next to ESPN's projected
+  stats, and what moving toward them did (espn_fantasy._props_adj)."""
+  if not p.get('props'):
+    return None
+  parts = []
+  for k, line, es in p['props']:
+    label, dec = _PROP_LABELS[k]
+    parts.append(f"{line:g} {label} (ESPN {es:.{dec}f})")
+  adj = p.get('props_adj') or 0
+  tail = (f" These lines have beaten ESPN's stat projections this season, so {adj:+.1f} to ESPN's {p['espn_proj']:.1f}."
+          if abs(adj) >= 0.05 else " That's in line with ESPN, so no change.")
+  return 'DraftKings: ' + ', '.join(parts) + '.' + tail
+
+
 def _game_time_note(c, b=lambda s: s):
   """{'flag', 'tone', 'text', 'kind', 'act_by_ms'} for one
   espn_fantasy.game_time_calls entry. `b` wraps player names (Discord bold,
@@ -8975,6 +8995,7 @@ def nfl_start_sit():
                             nfl_stats_db.top_teammate(usage, p['id']) if p['position'] == 'RB' else None)
                 if usage and p['id'] and int(p['id']) > 0 else None),
       'line': (_line_text(line_team, lines[line_team]) + _market_text(p)) if line_team in lines and not p.get('bye') else None,
+      'props': _props_text(p),
       'weather': p['wx_text'],
       'rain_pts': p['rain_pts'] or None,
       'matchup': {'grade': m['grade'], 'tone': m['tone'], 'text': p['matchup_text']} if m else None,
@@ -9007,10 +9028,13 @@ def nfl_start_sit():
         why = f"{i['name']} projects {s['gain']:.1f} more points"
         # Only an F grade for a QB/WR has moved real results off ESPN's
         # projection (NFL_MATCHUP_ADJ), so only that gets cited as a reason.
-        hit = [x for x in (i, o) if x and x.get('matchup_adj')]
+        hit = [f"{x['matchup_adj']:+.1f} for {x['name'].split(' ')[-1]}'s F matchup"
+               for x in (i, o) if x and x.get('matchup_adj')]
+        # Prop lines too, when they moved someone enough to matter.
+        hit += [f"{x['props_adj']:+.1f} from {x['name'].split(' ')[-1]}'s DraftKings lines"
+                for x in (i, o) if x and abs(x.get('props_adj') or 0) >= 0.5]
         if hit:
-          why += ', counting ' + ' and '.join(
-            f"{x['matchup_adj']:+.1f} for {x['name'].split(' ')[-1]}'s F matchup" for x in hit)
+          why += ', counting ' + ' and '.join(hit)
         s['why'] = why + '.'
     if not lg.get('error'):
       # Names are escaped as they're wrapped; the rest of the sentence is ours.
@@ -9772,6 +9796,7 @@ def _nfl_market_lines(season, week):
 
 
 espn_fantasy.set_market_lines(_nfl_market_lines)
+espn_fantasy.set_prop_lines(nfl_props.week_lines)
 
 
 def _nfl_dst_card_context(team_id, opponent_team_id, season):
