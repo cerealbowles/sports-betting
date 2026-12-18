@@ -761,6 +761,7 @@ def _build_game(event, team_stats, game_log, cfb_odds_map, prior_stats=None):
         teams[side] = {
             'id':          team_id,
             'name':        team.get('displayName', ''),
+            'school':      team.get('location') or team.get('shortDisplayName') or '',
             'abbrev':      team.get('abbreviation', ''),
             'abbr':        team.get('abbreviation', ''),   # alias used in model template
             # NCAA teams use ESPN's numeric team id in the logo CDN path,
@@ -995,44 +996,87 @@ def build_schedule_context():
 # ── Week schedule context ─────────────────────────────────────────────────────
 
 _REG_SEASON_WEEKS = 15   # matches _get_season_game_log's range(1, 16)
+# The page's "week" for the postseason. ESPN files every bowl and playoff
+# game as week 1 of season type 3, spread over Dec-Jan.
+POSTSEASON_WEEK = _REG_SEASON_WEEKS + 1
+
+
+def week_label(week):
+    return 'Bowls & Playoff' if week == POSTSEASON_WEEK else f'Week {week}'
 
 
 def get_current_week():
     """(season, week_number) for the week containing "now" — falls back to
-    week 1 if ESPN's scoreboard doesn't return a week (e.g. deep offseason)."""
+    week 1 if ESPN's scoreboard doesn't return a week (e.g. deep offseason).
+    During the postseason (ESPN season type 3) it's POSTSEASON_WEEK."""
     season = _get_cfb_season()
     data = _cached_get(ESPN_CFB, {'groups': _FBS_GROUP, 'limit': 400}, f'cfb_{_today_et()}', _TTL['scoreboard'])
     week = (data or {}).get('week', {}).get('number') or 1
+    try:
+        if data['leagues'][0]['season']['type']['type'] == 3:
+            week = POSTSEASON_WEEK
+    except (KeyError, IndexError, TypeError):
+        pass
     return season, week
+
+
+def _is_tbd(event):
+    """A future playoff round whose opponent isn't decided yet (ESPN lists a
+    'TBD' team with a negative id)."""
+    for c in (event.get('competitions') or [{}])[0].get('competitors', []):
+        team = c.get('team') or {}
+        if team.get('abbreviation') == 'TBD' or str(team.get('id', '')).startswith('-'):
+            return True
+    return False
 
 
 def build_week_schedule_context(week=None):
     """Returns a full FBS week's games grouped by day — same shape as
     build_schedule_context() (a list of {date, date_display, games}) under
     'days', so game-card rendering is identical to the old daily view.
-    `week=None` uses the current week. Clamped to the 15-week regular season."""
+    `week=None` uses the current week. Weeks 1-15 are the regular season;
+    POSTSEASON_WEEK is every bowl and playoff game (games whose opponent is
+    still TBD are left out). Each game carries 'note', ESPN's name for it
+    ("College Football Playoff First Round Game", "Gasparilla Bowl")."""
     season, current_week = get_current_week()
     if week is None:
         week = current_week
-    week = max(1, min(_REG_SEASON_WEEKS, week))
+    week = max(1, min(POSTSEASON_WEEK, week))
+    post = week == POSTSEASON_WEEK
 
     data = _cached_get(
         ESPN_CFB,
-        # Regular season only (seasontype=2) — matches _get_season_game_log's
-        # convention; a "week" concept doesn't apply the same way to bowls.
-        {'seasontype': 2, 'week': week, 'season': season, 'dates': season,
+        # `dates` (the season year) is what selects the season on this
+        # endpoint; the postseason runs into January under the same year.
+        {'seasontype': 3 if post else 2, 'week': 1 if post else week, 'season': season, 'dates': season,
          'groups': _FBS_GROUP, 'limit': 400},
-        f'cfb_week_sched_{season}_{week}',
+        f'cfb_week_sched_{season}_{"post" if post else week}',
         _TTL['scoreboard'],
     )
-    events = (data or {}).get('events', [])
+    raw = (data or {}).get('events', [])
+    events = [e for e in raw if not _is_tbd(e)]
+    # Teams already placed in a later playoff round (a bye), from the games
+    # whose other side is still TBD.
+    waiting = []
+    for e in raw:
+        comp = (e.get('competitions') or [{}])[0]
+        note = ((comp.get('notes') or [{}])[0]).get('headline') or ''
+        if not (_is_tbd(e) and note.startswith('College Football Playoff')):
+            continue
+        for c in comp.get('competitors', []):
+            team = c.get('team') or {}
+            if team.get('abbreviation') != 'TBD' and not str(team.get('id', '')).startswith('-'):
+                waiting.append({'abbr': team.get('abbreviation'), 'school': team.get('location') or team.get('displayName'),
+                                'rank': _parse_rank(c), 'note': note, 'date': e.get('date')})
 
     game_log, team_stats, prior_stats, cfb_odds_map = _gather_build_inputs(season, events)
     by_date = defaultdict(list)
     for event in events:
-        by_date[_event_date_et(event.get('date', ''))].append(
-            _build_game(event, team_stats, game_log, cfb_odds_map, prior_stats)
-        )
+        g = _build_game(event, team_stats, game_log, cfb_odds_map, prior_stats)
+        comp = (event.get('competitions') or [{}])[0]
+        g['note'] = ((comp.get('notes') or [{}])[0]).get('headline')
+        g['neutral'] = bool(comp.get('neutralSite'))
+        by_date[_event_date_et(event.get('date', ''))].append(g)
 
     today_str = _today_et()
     days = []
@@ -1042,9 +1086,12 @@ def build_week_schedule_context(week=None):
 
     return {
         'week':            week,
+        'label':           week_label(week),
         'season':          season,
         'is_current_week': week == current_week,
+        'is_postseason':   post,
+        'cfp_waiting':     waiting,
         'prev_week':       week - 1 if week > 1 else None,
-        'next_week':       week + 1 if week < _REG_SEASON_WEEKS else None,
+        'next_week':       week + 1 if week < POSTSEASON_WEEK else None,
         'days':            days,
     }

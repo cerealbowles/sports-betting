@@ -1,12 +1,15 @@
-{# One game on the NFL week page. Expects `game`, with game.mc from
-   nfl_week_board.card(). The navy top is the scorebug (taps through to the
-   game page); the body is the tale of the tape and the context lines. #}
+{# One game on a week page (NFL, CFB). Expects `game`, with game.mc from
+   nfl_week_board.card() (or cfb_week_board.card()), and `game_base`, the
+   game page's path prefix ('/nfl/game/'). The navy top is the scorebug
+   (taps through to the game page); the body is the tale of the tape and
+   the context lines. `fantasy_row` adds the slot the NFL page fills with
+   your fantasy players. #}
 {% set mc = game.mc %}
 {% set _live = game.status == 'Live' %}
 {% set _final = game.status == 'Final' %}
 {% set _ls = game.live_state or {} %}
-<article class="wkc{{ ' is-live' if _live }}{{ ' is-final' if _final }}" id="gc-{{ game.game_key }}" data-game-id="{{ game.game_id }}" data-game-key="{{ game.game_key }}" data-status="{{ game.status }}">
-    <a class="wkc-bug" href="/nfl/game/{{ game.game_id }}" aria-label="{{ game.away.name }} at {{ game.home.name }}: game page">
+<article class="wkc{{ ' is-live' if _live }}{{ ' is-final' if _final }}" id="gc-{{ game.game_key }}" data-game-id="{{ game.game_id }}" data-game-key="{{ game.game_key }}" data-status="{{ game.status }}"{% if mc.tags is defined %} data-tags="{{ mc.tags }}"{% endif %}>
+    <a class="wkc-bug" href="{{ game_base }}{{ game.game_id }}" aria-label="{{ game.away.name }} at {{ game.home.name }}: game page">
         <div class="wkc-when">
             <span class="wkc-status" data-wkc-status>
                 {%- if _live -%}<b class="wkc-live">Live</b>{% if _ls.period %} Q{{ _ls.period }}{% if _ls.display_clock %} {{ _ls.display_clock }}{% endif %}{% elif _ls.clock_text %} {{ _ls.clock_text }}{% endif %}
@@ -16,7 +19,7 @@
             {% if mc.weather %}<span class="wkc-wx">{{ mc.weather }}</span>{% elif game.venue and not _live %}<span class="wkc-wx">{{ game.venue }}</span>{% endif %}
         </div>
         {% if mc.headline %}<p class="wkc-head">{{ mc.headline }}</p>{% endif %}
-        <div class="wkc-cols" aria-hidden="true"><span></span><span>Last 5</span><span>{{ 'Score' if _live or _final else 'DK proj' }}</span></div>
+        <div class="wkc-cols" aria-hidden="true"><span></span><span>Last 5</span><span>{{ 'Score' if _live or _final else (mc.get('proj_label') or 'DK proj') }}</span></div>
         {% set _a, _h = mc.teams[0], mc.teams[1] %}
         {% for t in mc.teams %}
         {% set _other = _h.score if t.side == 'away' else _a.score %}
@@ -25,13 +28,13 @@
             <img class="wkc-logo" src="{{ t.logo }}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">
             <div class="wkc-id">
                 <div class="wkc-name"><b>{{ t.abbr }}</b> <span>{{ t.nick }}</span>
-                    {%- if t.seed %}<i class="wkc-seed" title="Playoff seed if the season ended today">{{ t.seed }}</i>{% endif %}
+                    {%- if t.badge %}<i class="wkc-seed" title="{{ t.badge_title }}">{{ t.badge }}</i>{% endif %}
                     {%- if _live and ((t.side == 'away' and _ls.possession_away) or (t.side == 'home' and _ls.possession_home)) %}<i class="wkc-ball" title="Has the ball"></i>{% endif %}</div>
                 <div class="wkc-meta">{{ t.record }}{% if t.place %} · {{ t.place }}{% endif %}</div>
             </div>
             <span class="wkc-form" title="Last 5, oldest to newest">{% for r in t.form %}<i class="{{ 'w' if r == 'W' else 't' if r == 'T' else 'l' }}"></i>{% endfor %}</span>
             <span class="wkc-num{{ ' proj' if not (_live or _final) }}" data-wkc-score="{{ t.side }}">
-                {%- if _live or _final %}{{ t.score if t.score is not none else '–' }}{% elif t.implied is not none %}{{ '%g' | format(t.implied | round(1)) }}{% endif -%}
+                {%- if _live or _final %}{{ t.score if t.score is not none else '–' }}{% elif t.implied is not none %}{{ '%g' | format(t.implied | round(1)) }}{{ mc.get('proj_suffix', '') }}{% endif -%}
             </span>
         </div>
         {% endfor %}
@@ -48,9 +51,10 @@
         <dl class="wkc-info">
             {% if mc.result %}<div><dt>DraftKings</dt><dd>{{ mc.result }}</dd></div>
             {% elif mc.dk %}<div><dt>DraftKings</dt><dd>{{ mc.dk }}</dd></div>{% endif %}
+            {% if mc.get('goalies') %}<div><dt>Goalies</dt><dd>{% for g in mc.goalies %}<b>{{ g.abbr }}</b> {{ g.name }}{% if g.note %} <span class="pp">({{ g.note }})</span>{% endif %}{{ ' · ' if not loop.last }}{% endfor %}</dd></div>{% endif %}
             {% if not _final and (_a.playoffs or _h.playoffs) %}<div><dt>Playoffs</dt><dd>{% for t in mc.teams if t.playoffs %}<b>{{ t.abbr }}</b> {{ t.playoffs | replace('Playoffs ', '') }}{{ ' · ' if not loop.last }}{% endfor %}</dd></div>{% endif %}
             {% if not _final and (_a.injuries or _h.injuries) %}<div><dt>Injuries</dt><dd>{% for t in mc.teams if t.injuries %}<b>{{ t.abbr }}</b> {{ t.injuries }}{{ '; ' if not loop.last }}{% endfor %}</dd></div>{% endif %}
-            <div class="wkc-fan" data-wkc-fantasy hidden><dt>Fantasy</dt><dd></dd></div>
+            {% if fantasy_row %}<div class="wkc-fan" data-wkc-fantasy hidden><dt>Fantasy</dt><dd></dd></div>{% endif %}
         </dl>
     </div>
 </article>

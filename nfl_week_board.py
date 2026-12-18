@@ -239,23 +239,26 @@ def tape_rows(a, h, teams=32):
     return rows
 
 
-def card(game, ctx, lines, dome=False):
-    """Everything the matchup card shows for one game."""
+def card(game, ctx, lines, dome=False, teams=32):
+    """Everything the matchup card shows for one game. `teams`: how many
+    teams the scoring/defense ranks run over (bar lengths)."""
     away, home = game.get('away') or {}, game.get('home') or {}
     a, h = ctx.get(away.get('abbr')), ctx.get(home.get('abbr'))
     status = game.get('status')
     dk, implied = line_text(away, home, lines)
-    teams = []
+    rows = []
     for side, t, c in (('away', away, a), ('home', home, h)):
-        teams.append({'side': side, 'abbr': t.get('abbr'), 'name': t.get('name'), 'nick': _nick(t.get('name')),
+        rows.append({'side': side, 'abbr': t.get('abbr'), 'name': t.get('name'), 'nick': _nick(t.get('name')),
                       'logo': t.get('logo_url'), 'score': _int(t.get('score')), 'implied': implied.get(t.get('abbr')),
                       'record': c['record'] if c else f"{t.get('wins', 0)}–{t.get('losses', 0)}",
                       'place': c['place'] if c else None, 'seed': c['seed'] if c else None,
+                      'badge': str(c['seed']) if c and c['seed'] else None,
+                      'badge_title': 'Playoff seed if the season ended today',
                       'clincher': c['clincher'] if c else None, 'form': c['form'] if c else [],
                       'playoffs': playoff_text(c), 'injuries': injuries(t)})
     return {
         'headline': headline(away, home, a, h) if status not in ('Live', 'Final') else None,
-        'teams': teams, 'tape': tape_rows(a, h), 'dk': dk,
+        'teams': rows, 'tape': tape_rows(a, h, teams), 'dk': dk,
         'result': result_text(away, home, lines) if status == 'Final' else None,
         'weather': weather_text(game.get('weather'), dome) if status not in ('Live', 'Final') else None,
     }

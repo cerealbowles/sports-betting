@@ -162,8 +162,8 @@ def _espn_rows(sport):
     # season, so only pin the others.
     if season and sport != 'NBA':
         params['season'] = season
-    if sport == 'NFL':
-        params['level'] = 3   # divisions (AFC East ...) instead of conferences
+    if sport in ('NFL', 'NHL'):
+        params['level'] = 3   # divisions (AFC East, Atlantic ...) instead of conferences
     data = _get_json(_ESPN.format(path=_ESPN_PATHS[sport]), params)
     if not data:
         return None
@@ -191,7 +191,7 @@ def _espn_rows(sport):
             rows.append({
                 'abbr': t.get('abbreviation', ''), 'name': name,
                 'logo': ((t.get('logos') or [{}])[0]).get('href', ''),
-                'group': group.replace(' Conference', ''),
+                'group': group.replace(' Conference', '').replace(' Division', ''),
                 'w': wl[0], 'l': wl[1],
                 'otl': int(ties) if ties else None, 'gp': gp,
                 'diff': num('pointDifferential') if num('pointDifferential') is not None else num('differential'),

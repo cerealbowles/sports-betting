@@ -42,7 +42,7 @@ def find_game(game_id):
     season, current_week = cfb_api.get_current_week()
     tried = set()
     for w in (current_week, current_week - 1, current_week + 1):
-        if w is None or w < 1 or w > cfb_api._REG_SEASON_WEEKS or w in tried:
+        if w is None or w < 1 or w > cfb_api.POSTSEASON_WEEK or w in tried:
             continue
         tried.add(w)
         ctx = cfb_api.build_week_schedule_context(w)

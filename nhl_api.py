@@ -466,6 +466,21 @@ def _get_espn_event_map(date_str, events=None):
     return out
 
 
+def probable_goalies(date_str):
+    """{NHL API team abbrev: {'name', 'status'}} for `date_str`'s probable
+    starting goalies from ESPN's scoreboard ('Confirmed' or 'Expected'),
+    off the same cached fetch as the odds. {} when ESPN hasn't posted them."""
+    out = {}
+    for event in _fetch_espn_nhl_events(date_str):
+        for c in (event.get('competitions') or [{}])[0].get('competitors', []):
+            ab = (c.get('team') or {}).get('abbreviation', '')
+            for p in c.get('probables') or []:
+                if p.get('name') == 'probableStartingGoalie' and (p.get('athlete') or {}).get('displayName'):
+                    out[_ESPN_TO_NHL_ABBREV.get(ab, ab)] = {'name': p['athlete']['displayName'],
+                                                           'status': (p.get('status') or {}).get('name')}
+    return out
+
+
 def _get_team_goalie(abbrev):
     data = _cached_get(f"{NHL_API}/club-stats/{abbrev}/now", f'nhl_goalie_{abbrev}', _TTL['goalie'])
     if not data:

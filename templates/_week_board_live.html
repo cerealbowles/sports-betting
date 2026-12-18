@@ -1,0 +1,50 @@
+{# Kickoff times in the viewer's zone, and live cards (_matchup_card.html)
+   kept current: scores, clock and down every 30 seconds from
+   `live_scores_endpoint`; a game that starts or ends reloads the page so its
+   card can change shape. #}
+<script>
+(function () {
+    document.querySelectorAll('.game-time[data-utc]').forEach(function (el) {
+        var d = new Date(el.getAttribute('data-utc'));
+        if (!isNaN(d)) el.textContent = d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', timeZoneName: 'short'});
+    });
+    function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); }
+    /* Live games: scores, clock and down every 30 seconds; a game that
+       starts or ends reloads the page so its card can change shape. */
+    var cards = document.querySelectorAll('.wkc[data-game-key]');
+    var soon = Array.prototype.some.call(cards, function (c) {
+        if (c.getAttribute('data-status') === 'Live') return true;
+        var t = c.querySelector('.game-time[data-utc]');
+        if (!t || c.getAttribute('data-status') === 'Final') return false;
+        var ms = new Date(t.getAttribute('data-utc')) - Date.now();
+        return ms < 30 * 60 * 1000 && ms > -6 * 3600 * 1000;
+    });
+    if (!soon) return;
+    function poll() {
+        if (document.hidden) return;
+        fetch({{ live_scores_endpoint | tojson }}).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+            if (!d) return;
+            var reload = false;
+            cards.forEach(function (c) {
+                var info = d[c.getAttribute('data-game-key')];
+                if (!info) return;
+                if (info.status !== c.getAttribute('data-status') && (info.status === 'Live' || info.status === 'Final')) reload = true;
+                if (info.status !== 'Live') return;
+                var ls = info.live_state || {};
+                var a = c.querySelector('[data-wkc-score="away"]'), h = c.querySelector('[data-wkc-score="home"]');
+                if (a && info.away_score != null) a.textContent = info.away_score;
+                if (h && info.home_score != null) h.textContent = info.home_score;
+                var st = c.querySelector('[data-wkc-status]');
+                if (st) st.innerHTML = '<b class="wkc-live">Live</b>' + (ls.period ? ' Q' + esc(ls.period) + (ls.display_clock ? ' ' + esc(ls.display_clock) : '') : ls.clock_text ? ' ' + esc(ls.clock_text) : '');
+                var sit = c.querySelector('[data-wkc-sit]');
+                if (sit) {
+                    sit.textContent = (ls.down_distance || '') + (ls.down_distance && ls.field_pos ? ' at ' + ls.field_pos : '');
+                    sit.classList.toggle('rz', !!ls.is_redzone);
+                }
+            });
+            if (reload) location.reload();
+        }).catch(function () {});
+    }
+    setInterval(poll, 30000);
+})();
+</script>

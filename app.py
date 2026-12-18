@@ -61,6 +61,8 @@ import market_anchor
 import nfl_weather
 import nfl_props
 import nfl_week_board
+import cfb_week_board
+import nhl_day_board
 import market_edge_calibration
 import spread_proxy
 import spread_model
@@ -7867,6 +7869,11 @@ def _edge_recommendations(days, sport, limit=15):
 
 @app.route('/nhl')
 def nhl_schedule():
+  """One NHL day on the same stats-first cards as the NFL week page
+  (nhl_day_board): division place, form, goals for and against, DraftKings'
+  win chance and line, tonight's probable goalies, and the division races.
+  Model picks stay on the game page."""
+  import standings_api
   day_nav = _build_day_nav(request.args.get('offset', default=0, type=int))
   schedule = nhl_api.build_schedule_context(target_date=day_nav['date'])
   _upsert_predictions(schedule, 'NHL')
@@ -7875,14 +7882,41 @@ def nhl_schedule():
   _stamp_dow(schedule, 'NHL')
   _attach_graded_results(schedule, 'NHL')
   _mark_favorites(schedule, 'NHL')
-  recommended = _edge_recommendations(schedule, 'NHL')
+
+  games = [g for d in schedule for g in d['games']]
   try:
-    slate = slate_overview.build(schedule[0]['games'], 'nhl') if schedule else None
+    rows = (standings_api.get_standings('NHL') or {}).get('rows') or []
   except Exception:
-    app.logger.exception('slate overview failed')
-    slate = None
-  resp = make_response(render_template('nhl_schedule.html', schedule=schedule, subnav_sport='NHL',
-                         recommended=recommended, day_nav=day_nav, slate=slate))
+    app.logger.exception('nhl day board: standings unavailable')
+    rows = []
+  # ESPN's standings (the fallback when the NHL's own feed rate-limits us)
+  # spell four teams differently from the NHL feed the games come from.
+  rows = [{**r, 'abbr': nhl_api._ESPN_TO_NHL_ABBREV.get(r['abbr'], r['abbr'])} for r in rows]
+  try:
+    probables = nhl_api.probable_goalies(day_nav['date'])
+  except Exception:
+    app.logger.exception('nhl day board: probable goalies unavailable')
+    probables = {}
+  ctx = nhl_day_board.team_context(rows)
+  # Once a game starts the live odds drop off; finals read the closing
+  # moneyline and total GamePrediction froze at puck drop.
+  frozen = {(p.game_date, p.home_team, p.away_team): p for p in GamePrediction.query.filter(
+    GamePrediction.sport == 'NHL', GamePrediction.game_date == day_nav['date']).all()}
+  for g in games:
+    p = frozen.get((day_nav['date'], g['home'].get('name'), g['away'].get('name')))
+    if not (g.get('odds') or {}).get('home_best') and p is not None:
+      home_ml, away_ml = p.closing_home_odds or p.home_odds, p.closing_away_odds or p.away_odds
+      if home_ml and away_ml:
+        g['odds'] = {**(g.get('odds') or {}), 'home_best': home_ml, 'away_best': away_ml,
+                     'total_line': (g.get('odds') or {}).get('total_line') or p.total_pick_line}
+  for g in games:
+    if g.get('status') == 'Live':
+      g['live_state'] = {'clock_text': g.get('live_clock')}
+    g['mc'] = nhl_day_board.card(g, ctx, probables, teams=len(rows) or 32)
+  races = nhl_day_board.races(rows, games) if day_nav['is_today'] else []
+
+  resp = make_response(render_template('nhl_schedule.html', games=games, subnav_sport='NHL',
+                                       day_nav=day_nav, races=races))
   return _set_last_sport_cookie(resp, 'NHL')
 
 @app.route('/nhl/game/<game_id>')
@@ -8110,6 +8144,10 @@ def _nfl_implied_points_by_team(games, live_odds=None):
 
 
 def _nfl_game_lines(games, live_odds=None):
+  return _game_lines('NFL', games, live_odds)
+
+
+def _game_lines(sport, games, live_odds=None):
   """{team_abbr: {'spread', 'total', 'implied'}} for these games, spread from
   that team's side (negative = favored). live_odds: optional {game_id: odds
   dict} (home_spread/total_line) from the full schedule pipeline; otherwise
@@ -8117,7 +8155,7 @@ def _nfl_game_lines(games, live_odds=None):
   dates = {_et_date(g.get('game_time_utc') or '') for g in games}
   preds = {}
   if dates:
-    for p in GamePrediction.query.filter(GamePrediction.sport == 'NFL', GamePrediction.game_date.in_(dates)).all():
+    for p in GamePrediction.query.filter(GamePrediction.sport == sport, GamePrediction.game_date.in_(dates)).all():
       preds[(p.game_date, p.home_team, p.away_team)] = p
   out = {}
   for g in games:
@@ -10084,8 +10122,11 @@ def api_matchups():
 
 @app.route('/cfb')
 def cfb_schedule():
-  from urllib.parse import urlencode as _urlencode
-
+  """The CFB week (or Bowls & Playoff) on the same stats-first cards as the
+  NFL week page (cfb_week_board): rankings, conference place, form,
+  scoring and defense ranks among FBS teams, DraftKings' line, and the
+  bowl or playoff round. Model picks stay on the game page."""
+  import standings_api
   week = request.args.get('week', type=int)
   week_ctx = cfb_api.build_week_schedule_context(week)
   _upsert_predictions(week_ctx['days'], 'CFB')
@@ -10095,24 +10136,25 @@ def cfb_schedule():
   _attach_graded_results(week_ctx['days'], 'CFB')
   _mark_favorites(week_ctx['days'], 'CFB')
 
-  # Weekly Recommendations — same edge-ranked list as the other non-MLB sports
-  # (see _edge_recommendations), scoped to the displayed week.
-  conferences = set()
-  for day in week_ctx['days']:
-    for game in day.get('games', []):
-      for t in (game.get('home') or {}, game.get('away') or {}):
-        if t.get('conference'):
-          conferences.add(t['conference'])
-  recommended = _edge_recommendations(week_ctx['days'], 'CFB')
-
-  import odds_api as _oa
-  odds_last_fetch = _oa.get_last_fetch_time()
-  odds_next_fetch = _oa.get_next_fetch_time()
+  games = [g for d in week_ctx['days'] for g in d['games']]
+  try:
+    rows = (standings_api.get_standings('CFB') or {}).get('rows') or []
+  except Exception:
+    app.logger.exception('cfb week board: standings unavailable')
+    rows = []
+  ctx = cfb_week_board.team_context(rows)
+  try:
+    lines = _game_lines('CFB', games, {g['game_id']: g.get('odds') or {} for g in games})
+  except Exception:
+    app.logger.exception('cfb week board: lines unavailable')
+    lines = {}
+  for g in games:
+    g['mc'] = cfb_week_board.card(g, ctx, lines, teams=len(rows) or 130)
+  playoff = cfb_week_board.playoff(games, week_ctx.get('cfp_waiting') or []) if week_ctx.get('is_postseason') else None
+  conferences = sorted({t.get('conference') for g in games for t in (g['home'], g['away']) if t.get('conference')})
 
   resp = make_response(render_template('cfb_schedule.html', week_ctx=week_ctx, subnav_sport='CFB',
-                         recommended=recommended, conferences=sorted(conferences),
-                         odds_last_fetch=odds_last_fetch,
-                         odds_next_fetch=odds_next_fetch))
+                                       conferences=conferences, playoff=playoff, week_label=cfb_api.week_label))
   return _set_last_sport_cookie(resp, 'CFB')
 
 @app.route('/cfb/game/<game_id>')
