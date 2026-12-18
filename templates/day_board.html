@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{# One day of a basketball league (NBA, CBB, WCBB) on the stats-first cards.
+   From the route: games (each with .mc), day_nav, sport, sport_label,
+   endpoint (this page's route), game_base / game_external (where a card
+   links), live_endpoint, races (NBA conference seeds) and conferences
+   (college filters). #}
+{% block title %}{{ sport_label }} {{ 'Tonight' if day_nav.is_today else day_nav.date_display }} — The Bear Den{% endblock %}
+
+{% block head %}
+{% include "_week_board_style.html" %}
+<style>
+.wk-race-row .seed { font-size: 0.7rem; color: rgba(255,255,255,0.6); }
+.wk-race-row .rec { text-align: right; font-family: var(--font-display); font-stretch: 75%; font-style: italic; font-weight: 900; font-size: 1rem; }
+.wk-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 6px; }
+.wk-filters button, .wk-filters select { min-height: 36px; padding: 0 12px; font: 700 0.8rem/1 var(--font-body); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 3px; cursor: pointer; }
+.wk-filters select { width: auto; max-width: 100%; }
+.wk-filters button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; }
+:root[data-theme="night"] .wk-filters button[aria-pressed="true"] { background: var(--orange); border-color: var(--orange); }
+.wk-filters .count { font-size: 0.8rem; color: var(--text-muted); }
+.wk [hidden] { display: none !important; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="schedule-body gd wk">
+
+{% set current_sport = sport %}
+{% set fantasy_row = false %}
+{% include "_sport_pills.html" %}
+
+{% set _live = games | selectattr('status', 'equalto', 'Live') | list %}
+<section class="gd-hero wk-hero">
+    <div class="gd-kicker">{{ sport_label }} · {{ day_nav.date_display }}</div>
+    <div class="wk-title">
+        <h1>{{ 'Tonight' if day_nav.is_today else day_nav.date_display }}</h1>
+        {% if day_nav.prev_offset is not none %}<a href="{{ url_for(endpoint, offset=day_nav.prev_offset) }}" aria-label="Previous day">‹</a>{% else %}<span class="off" aria-hidden="true">‹</span>{% endif %}
+        {% if day_nav.next_offset is not none %}<a href="{{ url_for(endpoint, offset=day_nav.next_offset) }}" aria-label="Next day">›</a>{% else %}<span class="off" aria-hidden="true">›</span>{% endif %}
+        {% if not day_nav.is_today %}<a class="back" href="{{ url_for(endpoint) }}">Back to tonight</a>{% endif %}
+    </div>
+    <p class="wk-meta">{{ games | length }} game{{ 's' if games | length != 1 }}{% if _live %} · {{ _live | length }} live{% endif %}{% if game_external %} · cards open the game on ESPN{% endif %}</p>
+    {% if races %}
+    <div class="wk-races" aria-label="Conference seeds">
+        {% for r in races %}
+        <div class="wk-race">
+            <h3>{{ r.name }}</h3>
+            {% for t in r.teams %}
+            <div class="wk-race-row"><b>{{ t.abbr }} <span class="seed">{{ t.seed }}</span></b><span class="track"><i style="width:{{ t.width }}%"></i></span><span class="rec">{{ t.record }}</span><span class="opp">{% if t.gb and t.gb != '-' %}{{ t.gb }} GB{% else %}Leads{% endif %}{% if t.opp %}, {{ t.opp }} tonight{% endif %}</span></div>
+            {% endfor %}
+        </div>
+        {% endfor %}
+        <a class="wk-race more" href="{{ url_for('stats_page', sport=sport) }}">All standings ›</a>
+    </div>
+    {% endif %}
+</section>
+
+{% if not games %}
+<div class="wk-empty">
+    <p>No {{ sport_label }} games {{ 'tonight' if day_nav.is_today else 'that day' }}, or the feed didn't answer. Try refreshing.</p>
+</div>
+{% else %}
+
+{% if conferences %}
+<div class="wk-filters" role="group" aria-label="Filter games">
+    <button type="button" data-filter="" aria-pressed="true">All</button>
+    <button type="button" data-filter="top25" aria-pressed="false">Top 25</button>
+    <select id="wk-conf" aria-label="Conference">
+        <option value="">All conferences</option>
+        {% for c in conferences %}<option value="conf:{{ c }}">{{ c }}</option>{% endfor %}
+    </select>
+    <span class="count" id="wk-count"></span>
+</div>
+{% endif %}
+
+{% set _favs = games | selectattr('is_favorite') | rejectattr('status', 'equalto', 'Final') | list %}
+{% if _favs %}
+<div class="gd-sec"><h2>Your teams</h2><span>{{ _favs | length }} game{{ 's' if _favs | length != 1 }}</span></div>
+<div class="wk-grid">
+{% for game in _favs %}{% include "_matchup_card.html" %}{% endfor %}
+</div>
+{% endif %}
+
+{% set _open = games | rejectattr('status', 'equalto', 'Final') | rejectattr('is_favorite') | list %}
+{% set _open = (_open | selectattr('status', 'equalto', 'Live') | list) + (_open | rejectattr('status', 'equalto', 'Live') | list) %}
+{% if _open %}
+<div class="gd-sec"><h2>{{ day_nav.date_display }}</h2><span>{% if day_nav.is_today %}<span class="today">Today</span> · {% endif %}{{ _open | length }} game{{ 's' if _open | length != 1 }}</span></div>
+<div class="wk-grid">
+{% for game in _open %}{% include "_matchup_card.html" %}{% endfor %}
+</div>
+{% endif %}
+
+{% set _done = games | selectattr('status', 'equalto', 'Final') | list %}
+{% if _done %}
+<div class="gd-sec"><h2>Final</h2><span>{{ _done | length }} game{{ 's' if _done | length != 1 }}</span></div>
+<div class="wk-final">
+{% for game in _done | reverse %}
+{% set _a, _h = game.mc.teams[0], game.mc.teams[1] %}
+{% set _aw = _a.score is not none and _h.score is not none and _a.score > _h.score %}
+{% set _hw = _a.score is not none and _h.score is not none and _h.score > _a.score %}
+<a class="wk-res" href="{{ game_base }}{{ game.game_id }}"{% if game_external %} target="_blank" rel="noopener"{% endif %} data-tags="{{ game.mc.tags }}">
+    <span class="t"><img src="{{ _a.logo }}" alt="" loading="lazy"><b>{{ _a.abbr }}</b><span class="sc{{ ' w' if _aw }}">{{ _a.score }}</span></span>
+    <span class="mid">Final</span>
+    <span class="t h"><span class="sc{{ ' w' if _hw }}">{{ _h.score }}</span><b>{{ _h.abbr }}</b><img src="{{ _h.logo }}" alt="" loading="lazy"></span>
+    {% if game.mc.result %}<p>{{ game.mc.result }}</p>{% endif %}
+</a>
+{% endfor %}
+</div>
+{% endif %}
+
+{% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+{% set live_scores_endpoint = live_endpoint %}
+{% include "_week_board_live.html" %}
+{% if conferences %}
+<script>
+/* Filters: Top 25 / one conference. Sections with nothing left are hidden. */
+(function () {
+    var buttons = document.querySelectorAll('.wk-filters [data-filter]'), conf = document.getElementById('wk-conf');
+    var items = document.querySelectorAll('.wk [data-tags]'), count = document.getElementById('wk-count');
+    var tag = '';
+    function apply() {
+        var want = [tag, conf ? conf.value : ''].filter(Boolean), shown = 0;
+        items.forEach(function (el) {
+            var tags = ' ' + el.getAttribute('data-tags') + ' ';
+            var ok = want.every(function (w) { return tags.indexOf(' ' + w + ' ') !== -1; });
+            el.hidden = !ok;
+            if (ok) shown++;
+        });
+        document.querySelectorAll('.wk-grid, .wk-final').forEach(function (grid) {
+            var any = Array.prototype.some.call(grid.children, function (c) { return !c.hidden; });
+            grid.hidden = !any;
+            var head = grid.previousElementSibling;
+            if (head && head.classList.contains('gd-sec')) head.hidden = !any;
+        });
+        count.textContent = want.length ? shown + ' of ' + items.length + ' games' : '';
+    }
+    buttons.forEach(function (b) {
+        b.addEventListener('click', function () {
+            tag = b.getAttribute('data-filter');
+            buttons.forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+            apply();
+        });
+    });
+    if (conf) conf.addEventListener('change', apply);
+})();
+</script>
+{% endif %}
+{% endblock %}

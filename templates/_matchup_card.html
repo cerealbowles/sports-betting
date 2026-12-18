@@ -9,7 +9,7 @@
 {% set _final = game.status == 'Final' %}
 {% set _ls = game.live_state or {} %}
 <article class="wkc{{ ' is-live' if _live }}{{ ' is-final' if _final }}" id="gc-{{ game.game_key }}" data-game-id="{{ game.game_id }}" data-game-key="{{ game.game_key }}" data-status="{{ game.status }}"{% if mc.tags is defined %} data-tags="{{ mc.tags }}"{% endif %}>
-    <a class="wkc-bug" href="{{ game_base }}{{ game.game_id }}" aria-label="{{ game.away.name }} at {{ game.home.name }}: game page">
+    <a class="wkc-bug" href="{{ game_base }}{{ game.game_id }}"{% if game_external %} target="_blank" rel="noopener"{% endif %} aria-label="{{ game.away.name }} at {{ game.home.name }}: {{ 'game on ESPN' if game_external else 'game page' }}">
         <div class="wkc-when">
             <span class="wkc-status" data-wkc-status>
                 {%- if _live -%}<b class="wkc-live">Live</b>{% if _ls.period %} Q{{ _ls.period }}{% if _ls.display_clock %} {{ _ls.display_clock }}{% endif %}{% elif _ls.clock_text %} {{ _ls.clock_text }}{% endif %}
@@ -19,7 +19,7 @@
             {% if mc.weather %}<span class="wkc-wx">{{ mc.weather }}</span>{% elif game.venue and not _live %}<span class="wkc-wx">{{ game.venue }}</span>{% endif %}
         </div>
         {% if mc.headline %}<p class="wkc-head">{{ mc.headline }}</p>{% endif %}
-        <div class="wkc-cols" aria-hidden="true"><span></span><span>Last 5</span><span>{{ 'Score' if _live or _final else (mc.get('proj_label') or 'DK proj') }}</span></div>
+        <div class="wkc-cols" aria-hidden="true"><span></span><span>{{ mc.get('form_label') or 'Last 5' }}</span><span>{{ 'Score' if _live or _final else (mc.get('proj_label') or 'DK proj') }}</span></div>
         {% set _a, _h = mc.teams[0], mc.teams[1] %}
         {% for t in mc.teams %}
         {% set _other = _h.score if t.side == 'away' else _a.score %}
@@ -32,7 +32,8 @@
                     {%- if _live and ((t.side == 'away' and _ls.possession_away) or (t.side == 'home' and _ls.possession_home)) %}<i class="wkc-ball" title="Has the ball"></i>{% endif %}</div>
                 <div class="wkc-meta">{{ t.record }}{% if t.place %} · {{ t.place }}{% endif %}</div>
             </div>
-            <span class="wkc-form" title="Last 5, oldest to newest">{% for r in t.form %}<i class="{{ 'w' if r == 'W' else 't' if r == 'T' else 'l' }}"></i>{% endfor %}</span>
+            {% if t.form %}<span class="wkc-form" title="Last 5, oldest to newest">{% for r in t.form %}<i class="{{ 'w' if r == 'W' else 't' if r == 'T' else 'l' }}"></i>{% endfor %}</span>
+            {% else %}<span class="wkc-streak" title="Current streak">{{ t.streak or '' }}</span>{% endif %}
             <span class="wkc-num{{ ' proj' if not (_live or _final) }}" data-wkc-score="{{ t.side }}">
                 {%- if _live or _final %}{{ t.score if t.score is not none else '–' }}{% elif t.implied is not none %}{{ '%g' | format(t.implied | round(1)) }}{{ mc.get('proj_suffix', '') }}{% endif -%}
             </span>
@@ -48,6 +49,7 @@
             {% endfor %}
         </div>
         {% endif %}
+        {% if mc.result or mc.dk or mc.get('goalies') or fantasy_row or mc.teams | selectattr('injuries') | list or (not _final and mc.teams | selectattr('playoffs') | list) %}
         <dl class="wkc-info">
             {% if mc.result %}<div><dt>DraftKings</dt><dd>{{ mc.result }}</dd></div>
             {% elif mc.dk %}<div><dt>DraftKings</dt><dd>{{ mc.dk }}</dd></div>{% endif %}
@@ -56,5 +58,6 @@
             {% if not _final and (_a.injuries or _h.injuries) %}<div><dt>Injuries</dt><dd>{% for t in mc.teams if t.injuries %}<b>{{ t.abbr }}</b> {{ t.injuries }}{{ '; ' if not loop.last }}{% endfor %}</dd></div>{% endif %}
             {% if fantasy_row %}<div class="wkc-fan" data-wkc-fantasy hidden><dt>Fantasy</dt><dd></dd></div>{% endif %}
         </dl>
+        {% endif %}
     </div>
 </article>

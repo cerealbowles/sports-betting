@@ -753,7 +753,7 @@ def get_today_game_count():
     cached scoreboard fetch/cache key as build_schedule_context() without
     paying for any of its team-stats/odds/model enrichment."""
     today_str = _today_et()
-    data = _cached_get(ESPN_NBA, {}, f'nba_{today_str}', _TTL['scoreboard'])
+    data = _cached_get(ESPN_NBA, {'dates': today_str.replace('-', '')}, f'nba_{today_str}', _TTL['scoreboard'])
     if not data:
         return 0
     events = data.get('events', [])
@@ -767,7 +767,7 @@ def get_season_phase():
     no extra request in the common case. ESPN's leagues[0].season.type:
     1=preseason, 2=regular, 3=postseason."""
     today_str = _today_et()
-    data = _cached_get(ESPN_NBA, {}, f'nba_{today_str}', _TTL['scoreboard'])
+    data = _cached_get(ESPN_NBA, {'dates': today_str.replace('-', '')}, f'nba_{today_str}', _TTL['scoreboard'])
     if not data:
         return None
     try:
@@ -788,8 +788,10 @@ def build_schedule_context(target_date=None):
     """Returns target_date's (default today, YYYY-MM-DD ET) NBA games from
     ESPN with model predictions. Empty list during offseason."""
     today_str = target_date or _today_et()
-    params = {'dates': today_str.replace('-', '')} if target_date else {}
-    data = _cached_get(ESPN_NBA, params, f'nba_{today_str}', _TTL['scoreboard'])
+    # Always dated: these three calls share one cache key, and ESPN's undated
+    # "current" scoreboard can be another day's slate, which filtered to
+    # today left the page empty.
+    data = _cached_get(ESPN_NBA, {'dates': today_str.replace('-', '')}, f'nba_{today_str}', _TTL['scoreboard'])
     if not data:
         return []
 

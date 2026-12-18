@@ -63,6 +63,8 @@ import nfl_props
 import nfl_week_board
 import cfb_week_board
 import nhl_day_board
+import hoops_day_board
+import wcbb_api
 import market_edge_calibration
 import spread_proxy
 import spread_model
@@ -107,6 +109,7 @@ _SEASON_PHASE_FNS = {
     'NBA':  nba_api.get_season_phase,
     'WNBA': wnba_api.get_season_phase,
     'CBB':  cbb_api.get_season_phase,
+    'WCBB': wcbb_api.get_season_phase,
 }
 _SEASON_PHASE_CACHE = {}
 _SEASON_PHASE_LOCK = threading.Lock()
@@ -4776,7 +4779,7 @@ def index():
 
 
 _SCORES_ENDPOINTS = {'NFL': 'nfl_schedule', 'NBA': 'nba_schedule', 'NHL': 'nhl_schedule', 'CFB': 'cfb_schedule',
-                     'CBB': 'cbb_schedule', 'MLB': 'mlb_schedule', 'WNBA': 'wnba_schedule'}
+                     'CBB': 'cbb_schedule', 'WCBB': 'wcbb_schedule', 'MLB': 'mlb_schedule', 'WNBA': 'wnba_schedule'}
 
 
 def _refresh_hub_in_background():
@@ -7937,8 +7940,34 @@ def nhl_game_detail_page(game_id):
                           odds_last_fetch=_oa.get_last_fetch_time(),
                           ml_panel=panel, splits=_similar_games_splits(detail))
 
+def _hoops_day_page(sport, schedule, day_nav, endpoint, game_base, live_endpoint, lines, game_external=False):
+  """One basketball day (NBA, CBB, WCBB) on the stats-first cards
+  (hoops_day_board). `lines`: {team abbr: DraftKings line} for the cards."""
+  import standings_api
+  games = [g for d in schedule for g in d['games']]
+  try:
+    rows = (standings_api.get_standings(sport) or {}).get('rows') or []
+  except Exception:
+    app.logger.exception('%s day board: standings unavailable', sport)
+    rows = []
+  ctx = hoops_day_board.team_context(rows, sport)
+  for g in games:
+    if g.get('status') == 'Live' and not g.get('live_state') and g.get('live_detail'):
+      g['live_state'] = {'clock_text': g['live_detail']}
+    g['mc'] = hoops_day_board.card(g, ctx, lines, sport, teams=len(rows) or 30)
+  conferences = sorted({tag[5:] for g in games for tag in g['mc']['tags'].split() if tag.startswith('conf:')})
+  races = hoops_day_board.races(rows, games) if sport == 'NBA' and day_nav['is_today'] else []
+  labels = {'NBA': 'NBA', 'CBB': "Men's college basketball", 'WCBB': "Women's college basketball"}
+  resp = make_response(render_template('day_board.html', games=games, day_nav=day_nav, sport=sport,
+                                       sport_label=labels[sport], endpoint=endpoint, game_base=game_base,
+                                       game_external=game_external, live_endpoint=live_endpoint,
+                                       races=races, conferences=conferences, subnav_sport=sport))
+  return _set_last_sport_cookie(resp, sport)
+
 @app.route('/nba')
 def nba_schedule():
+  """One NBA day on the stats-first cards: conference seeds, form, points
+  for and against, DraftKings' line. Model picks stay on the game page."""
   day_nav = _build_day_nav(request.args.get('offset', default=0, type=int))
   schedule = nba_api.build_schedule_context(target_date=day_nav['date'])
   _upsert_predictions(schedule, 'NBA')
@@ -7947,17 +7976,9 @@ def nba_schedule():
   _stamp_dow(schedule, 'NBA')
   _attach_graded_results(schedule, 'NBA')
   _mark_favorites(schedule, 'NBA')
-  recommended = _edge_recommendations(schedule, 'NBA')
-  # Map + "at a glance" facts — built only from data already in `schedule`;
-  # never let it take the page down.
-  try:
-    slate = slate_overview.build(schedule[0]['games'], 'nba') if schedule else None
-  except Exception:
-    app.logger.exception('slate overview failed')
-    slate = None
-  resp = make_response(render_template('nba_schedule.html', schedule=schedule, subnav_sport='NBA',
-                         recommended=recommended, day_nav=day_nav, slate=slate))
-  return _set_last_sport_cookie(resp, 'NBA')
+  games = [g for d in schedule for g in d['games']]
+  return _hoops_day_page('NBA', schedule, day_nav, 'nba_schedule', '/nba/game/', url_for('api_nba_live_scores'),
+                         _game_lines('NBA', games, {g['game_id']: g.get('odds') or {} for g in games}))
 
 @app.route('/nba/game/<game_id>')
 def nba_game_detail_page(game_id):
@@ -8025,6 +8046,9 @@ def wnba_game_detail_page(game_id):
 
 @app.route('/cbb')
 def cbb_schedule():
+  """One day of men's college basketball on the stats-first cards: ranking,
+  conference and record, form, points for and against, DraftKings' line,
+  with Top 25 and conference filters. CBB stays tracking-only: no picks."""
   day_nav = _build_day_nav(request.args.get('offset', default=0, type=int))
   schedule = cbb_api.build_schedule_context(target_date=day_nav['date'])
   _upsert_predictions(schedule, 'CBB')
@@ -8033,14 +8057,22 @@ def cbb_schedule():
   _stamp_dow(schedule, 'CBB')
   _attach_graded_results(schedule, 'CBB')
   _mark_favorites(schedule, 'CBB')
-  recommended = _edge_recommendations(schedule, 'CBB')
-  slate = None   # slate_overview's arena map has no college venues
-  conferences = sorted({t['conference'] for d in schedule for g in d['games']
-                        for t in (g['home'], g['away']) if t.get('conference')})
-  resp = make_response(render_template('cbb_schedule.html', schedule=schedule, subnav_sport='CBB',
-                         recommended=recommended, day_nav=day_nav, slate=slate,
-                         conferences=conferences))
-  return _set_last_sport_cookie(resp, 'CBB')
+  games = [g for d in schedule for g in d['games']]
+  return _hoops_day_page('CBB', schedule, day_nav, 'cbb_schedule', '/cbb/game/', url_for('api_cbb_live_scores'),
+                         _game_lines('CBB', games, {g['game_id']: g.get('odds') or {} for g in games}))
+
+
+@app.route('/wcbb')
+def wcbb_schedule():
+  """One day of women's college basketball (D1) from ESPN's scoreboard on
+  the same cards. Display only: no model, so cards open the game on ESPN
+  and DraftKings' line comes straight off the scoreboard."""
+  day_nav = _build_day_nav(request.args.get('offset', default=0, type=int))
+  schedule = wcbb_api.build_schedule_context(target_date=day_nav['date'])
+  games = [g for d in schedule for g in d['games']]
+  return _hoops_day_page('WCBB', schedule, day_nav, 'wcbb_schedule',
+                         'https://www.espn.com/womens-college-basketball/game/_/gameId/',
+                         url_for('api_wcbb_live_scores'), hoops_day_board.lines_from_odds(games), game_external=True)
 
 @app.route('/cbb/ratings')
 def cbb_ratings_page():
@@ -10501,6 +10533,11 @@ def api_nba_game_boxscore(event_id):
 def api_cbb_live_scores():
     """Powers the auto-updating score/clock on the /cbb schedule page."""
     return jsonify(cbb_api.get_live_game_states())
+
+@app.route('/api/wcbb/live-scores')
+def api_wcbb_live_scores():
+    """Powers the auto-updating score/clock on the /wcbb day page."""
+    return jsonify(wcbb_api.get_live_game_states())
 
 @app.route('/api/wnba/live-scores')
 def api_wnba_live_scores():
