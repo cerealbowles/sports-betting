@@ -321,6 +321,36 @@ def _espn_story(sport, s, teams, winprob, moments):
             'href': href, 'facts': facts}
 
 
+def _linescore_label(sport, n):
+    """Column labels as the schedule builders write the hero linescore:
+    '1'..'4' then 'OT', 'OT2' (college hoops: 'H1', 'H2', 'OT', 'OT2')."""
+    reg = 2 if sport == 'CBB' else 4
+    if n <= reg:
+        return f"H{n}" if sport == 'CBB' else str(n)
+    return 'OT' if n == reg + 1 else f"OT{n - reg}"
+
+
+def _espn_status(sport, s):
+    """The scorebug for the game page's live poll: ESPN's state ('pre' /
+    'in' / 'post'), its long clock text ('12:34 - 2nd Half'; the short one
+    drops 'Half'), both scores and points per period padded to regulation."""
+    try:
+        comp = s['header']['competitions'][0]
+    except (KeyError, IndexError, TypeError):
+        return None
+    st = (comp.get('status') or {}).get('type') or {}
+    sides = {c.get('homeAway'): c for c in comp.get('competitors') or []}
+    num = lambda v: int(v) if str(v if v is not None else '').isdigit() else None
+    per = {k: [num(l.get('displayValue')) for l in (c.get('linescores') or [])] for k, c in sides.items()}
+    a, h = per.get('away', []), per.get('home', [])
+    reg = 2 if sport == 'CBB' else 4
+    n = max(len(a), len(h))
+    return {'state': st.get('state'), 'clock': st.get('detail') or st.get('shortDetail') or '',
+            'away': num((sides.get('away') or {}).get('score')), 'home': num((sides.get('home') or {}).get('score')),
+            'periods': [{'label': _linescore_label(sport, i + 1), 'away': a[i] if i < len(a) else None,
+                         'home': h[i] if i < len(h) else None} for i in range(max(n, reg))] if n else []}
+
+
 def _espn_feed(sport, game_id):
     s = _get_json(_ESPN.format(path=_ESPN_PATHS[sport]), {'event': game_id})
     if not s:
@@ -332,7 +362,7 @@ def _espn_feed(sport, game_id):
     return {'plays': list(reversed(plays))[:_MAX_PLAYS], 'boxscore': _espn_boxscore(s),
             'winprob': winprob, 'at_bat': None, 'moments': moments,
             'drives': _espn_drives(sport, s, teams), 'situation': _espn_situation(sport, s, teams),
-            'story': _espn_story(sport, s, teams, winprob, moments)}
+            'story': _espn_story(sport, s, teams, winprob, moments), 'status': _espn_status(sport, s)}
 
 
 # ── NHL ─────────────────────────────────────────────────────────────────────
@@ -347,6 +377,27 @@ def _nhl_period(pd):
     if kind == 'OT':
         return 'OT' if n == 4 else f"{n - 3}OT"
     return f"P{n}"
+
+
+def _nhl_status(pbp):
+    """_espn_status for hockey, off the play-by-play: clock as the schedule
+    cards write it ('P2 · 13:48', 'P2 · INT'), scores, no period breakdown."""
+    if not pbp:
+        return None
+    gs = pbp.get('gameState')
+    state = 'in' if gs in ('LIVE', 'CRIT') else 'post' if gs in ('OFF', 'FINAL') else 'pre'
+    label = _nhl_period(pbp.get('periodDescriptor') or {}) if pbp.get('periodDescriptor') else ''
+    clock = pbp.get('clock') or {}
+    if state == 'post':
+        text = 'Final' + (f"/{label}" if label in ('OT', 'SO') or label.endswith('OT') else '')
+    elif label == 'SO':
+        text = 'Shootout'
+    elif clock.get('inIntermission'):
+        text = f"{label} · INT"
+    else:
+        text = f"{label} · {clock['timeRemaining']}" if clock.get('timeRemaining') else label
+    return {'state': state, 'clock': text, 'away': (pbp.get('awayTeam') or {}).get('score'),
+            'home': (pbp.get('homeTeam') or {}).get('score'), 'periods': []}
 
 
 def _nhl_feed(game_id):
@@ -403,7 +454,8 @@ def _nhl_feed(game_id):
                                      f"{g['savePctg']:.3f}".lstrip('0') if g.get('savePctg') is not None else '—',
                                      g.get('toi', '')] for g in goalies]})
         teams.append({'abbr': ((box or pbp or {}).get(side) or {}).get('abbrev', ''), 'side': side[:4], 'groups': groups})
-    return {'plays': list(reversed(plays))[:_MAX_PLAYS], 'boxscore': teams, 'winprob': None, 'at_bat': None}
+    return {'plays': list(reversed(plays))[:_MAX_PLAYS], 'boxscore': teams, 'winprob': None, 'at_bat': None,
+            'status': _nhl_status(pbp)}
 
 
 # ── MLB ─────────────────────────────────────────────────────────────────────

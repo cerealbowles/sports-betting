@@ -385,8 +385,9 @@
         <div class="gdh-when">
           {% if _scored %}
             {% if game.status == 'Live' %}
-            <span class="gd-livedot">Live</span>
-            {% if game.inning_info or game.live_clock %}<span class="gdh-time sm">{{ game.inning_info or game.live_clock }}</span>{% endif %}
+            {% set _clock = game_clock(game, subnav_sport) %}
+            <span class="gd-livedot" id="gdhLive">Live</span>
+            <span class="gdh-time sm" id="gdhClock"{% if not _clock %} hidden{% endif %}>{{ _clock }}</span>
             {% if game.bases %}
             <div class="hub-diamond" role="img" aria-label="Runners on base">
               <span class="hub-diamond-base b2{{ ' on' if game.bases.second }}"></span>
@@ -419,7 +420,7 @@
               {% if t.form %}<span class="gdh-form" title="Last {{ t.form | length }}: {{ t.form | join(' ') }}">{% for r in t.form %}<i class="{{ 'w' if r == 'W' else 'l' }}">{{ r }}</i>{% endfor %}</span>{% endif %}</small>
           </span>
           {% if _scored %}
-          <span class="gdh-score">{{ game[side].score }}</span>
+          <span class="gdh-score" data-side="{{ side }}">{{ game[side].score }}</span>
           {% else %}
           {% set sp = dk.spread[side].line %}
           {% set ml = dk.moneyline[side].price %}
@@ -434,7 +435,7 @@
     {% set gx = game_center_extras(game) %}
     {% if gx.linescore %}
     <div class="hub-linescore-wrap">
-    <table class="hub-linescore">
+    <table class="hub-linescore" id="gdhLinescore"{% if gx.linescore.rhe %} data-rhe="1"{% endif %}>
       <thead><tr><th scope="col">Team</th>{% for p in gx.linescore.periods %}<th scope="col">{{ p.label }}</th>{% endfor %}{% if gx.linescore.rhe %}<th scope="col" class="tot">R</th><th scope="col">H</th><th scope="col">E</th>{% else %}<th scope="col" class="tot">T</th>{% endif %}</tr></thead>
       <tbody>
       {% for side in ('away', 'home') %}
@@ -1312,15 +1313,57 @@ document.querySelectorAll('.gdh [data-utc]').forEach(function (el) {
         var c = ab.count || {};
         document.getElementById('gdpPitches').insertAdjacentHTML('afterbegin', '<li class="gdp-pitch-count mono">' + (c.balls || 0) + '-' + (c.strikes || 0) + ', ' + (c.outs || 0) + ' out' + (c.outs === 1 ? '' : 's') + '</li>');
     }
+    // Header scorebug: clock, scores, who's ahead and the linescore keep up
+    // with the poll instead of waiting for a reload. MLB's feed carries no
+    // status (its inning, bases and count still update on Refresh).
+    function renderStatus() {
+        var s = feed.status;
+        if (!s || s.state === 'pre') return;
+        var clock = document.getElementById('gdhClock'), live = document.getElementById('gdhLive');
+        if (clock && s.state === 'post') {
+            if (live) live.remove();
+            clock.className = 'gdh-time';
+            clock.textContent = s.clock || 'Final';
+            clock.hidden = false;
+        } else if (clock && s.clock) {
+            clock.textContent = s.clock;
+            clock.hidden = false;
+        }
+        if (s.away == null || s.home == null) return;
+        var sc = {away: s.away, home: s.home};
+        ['away', 'home'].forEach(function (side) {
+            var el = document.querySelector('.gdh-score[data-side="' + side + '"]');
+            if (!el) return;
+            var other = sc[side === 'away' ? 'home' : 'away'];
+            el.textContent = sc[side];
+            el.closest('.gdh-row').classList.toggle('lead', sc[side] >= other);
+            el.closest('.gdh-row').classList.toggle('trail', sc[side] < other);
+        });
+        var t = document.getElementById('gdhLinescore'), per = s.periods || [];
+        if (!t || t.getAttribute('data-rhe')) return;
+        if (per.length) {
+            t.tHead.innerHTML = '<tr><th scope="col">Team</th>' + per.map(function (p) { return '<th scope="col">' + esc(p.label) + '</th>'; }).join('')
+                + '<th scope="col" class="tot">T</th></tr>';
+            t.tBodies[0].innerHTML = ['away', 'home'].map(function (side) {
+                return '<tr><th scope="row">' + esc(side === 'away' ? AWAY : HOME) + '</th>'
+                    + per.map(function (p) { return '<td>' + esc(p[side]) + '</td>'; }).join('')
+                    + '<td class="tot">' + esc(sc[side]) + '</td></tr>';
+            }).join('');
+        } else {
+            t.querySelectorAll('tbody td.tot').forEach(function (td, i) { td.textContent = sc[i ? 'home' : 'away']; });
+        }
+    }
+    var timer = null;
     function load() {
         fetch(url).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
             if (!d) { document.getElementById('gdpBoxBody').textContent = 'Box score unavailable right now.'; return; }
-            feed = d; renderStory(); renderField(); renderWp(); renderDrives(); renderAtBat(); renderPlays(); renderBox();
+            feed = d; renderStatus(); renderStory(); renderField(); renderWp(); renderDrives(); renderAtBat(); renderPlays(); renderBox();
+            if (timer && d.status && d.status.state === 'post') { clearInterval(timer); timer = null; }
         }).catch(function () {});
     }
     document.getElementById('gdpScoringOnly').addEventListener('change', function () { if (feed) renderPlays(); });
     load();
-    if (LIVE) setInterval(function () { if (!document.hidden) load(); }, 30000);
+    if (LIVE) timer = setInterval(function () { if (!document.hidden) load(); }, 30000);
 })();
 {% endif %}
 </script>

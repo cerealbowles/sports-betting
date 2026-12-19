@@ -413,7 +413,7 @@ def _build_game(event, ctx):
         'bet_name': f'{a_ab} @ {h_ab}',
         'game_key': f"{_normalize(home.get('name', ''))}_{_normalize(away.get('name', ''))}",
         'linescore': _parse_linescores(comp) if status != 'Preview' else None,
-        'live_detail': comp.get('status', {}).get('type', {}).get('shortDetail') if status == 'Live' else None,
+        'live_detail': comp.get('status', {}).get('type', {}).get('detail') if status == 'Live' else None,
         'is_preseason': season_type == 1,
         'is_playoffs': season_type == 3,
         'game_type_label': note,

@@ -4504,19 +4504,24 @@ _LIVE_STATE_FNS = {'NBA': nba_api.get_live_game_states, 'WNBA': wnba_api.get_liv
 _CLOCK_UNIT = {'quarter': 'Q', 'period': 'P', 'half': 'H'}
 
 
-def _short_clock(text):
+def _short_clock(text, long_half=False):
   """ESPN's '5:21 - 2nd Quarter' / '12:34 - 1st Half' / 'End of 1st Quarter'
   -> 'Q2 · 5:21' / '1H · 12:34' / 'End Q1', to match hockey's 'P1 · 19:35'.
-  Anything it doesn't recognize (MLB innings, 'Halftime') passes through."""
+  long_half spells halves out ('1st half · 12:34', 'Halftime') where
+  there's room, like the game page header. Anything it doesn't recognize
+  (MLB innings, NHL's already-short clock) passes through."""
   t = (text or '').strip()
   if not t:
     return ''
   if t.lower() in ('halftime', 'half'):
-    return 'Half'
-  m = re.match(r'^(?:(\d+:\d+(?:\.\d)?)\s*-\s*)?(end of\s+)?(\d)(?:st|nd|rd|th)(?:\s+(quarter|half|period))?$', t, re.I)
+    return 'Halftime' if long_half else 'Half'
+  m = re.match(r'^(?:(\d+:\d+(?:\.\d)?)\s*-\s*)?(end of\s+)?(\d)(st|nd|rd|th)(?:\s+(quarter|half|period))?$', t, re.I)
   if m:
-    clock, end, n, unit = m.group(1), m.group(2), m.group(3), (m.group(4) or 'quarter').lower()
-    label = f'{n}H' if unit == 'half' else f'{_CLOCK_UNIT[unit]}{n}'
+    clock, end, n, unit = m.group(1), m.group(2), m.group(3), (m.group(5) or 'quarter').lower()
+    if unit == 'half':
+      label = f'{n}{m.group(4).lower()} half' if long_half else f'{n}H'
+    else:
+      label = f'{_CLOCK_UNIT[unit]}{n}'
     if end:
       return f'End {label}'
     return f'{label} · {clock}' if clock else label
@@ -4526,6 +4531,26 @@ def _short_clock(text):
     label = f'{n}OT' if n and n != '1' else 'OT'
     return f'End {label}' if end else (f'{label} · {clock}' if clock else label)
   return t
+
+
+@app.template_global()
+def game_clock(game, sport=None):
+  """How much is left in a live game ('2nd half · 12:34', 'Q3 · 4:10',
+  'P2 · 13:48', 'Top 5'), from whichever field its sport's schedule dict
+  carries the clock in; '' when it isn't live or no clock is known.
+  NBA/WNBA schedule dicts carry none, so those read the live-score lookup
+  (short cache, keyed like game_key)."""
+  if not game or game.get('status') != 'Live':
+    return ''
+  clock = (game.get('inning_info') or game.get('live_clock') or (game.get('live_state') or {}).get('clock_text')
+           or game.get('live_detail') or '')
+  if not clock and sport in _LIVE_STATE_FNS:
+    try:
+      states = _LIVE_STATE_FNS[sport]() or {}
+    except Exception:
+      states = {}
+    clock = ((states.get(game.get('game_key')) or {}).get('live_state') or {}).get('clock_text') or ''
+  return _short_clock(clock, long_half=True)
 
 
 def _hub_sport_data(sport, icon, href, today_str, live=False):
@@ -6130,6 +6155,9 @@ def api_game_feed(sport, game_id):
   data = game_feed.get_feed(sport, game_id)
   if data is None:
     return jsonify({'error': 'unavailable'}), 502
+  if data.get('status'):
+    # The header's clock, worded like the server render (game_clock).
+    data['status']['clock'] = _short_clock(data['status'].get('clock'), long_half=True)
   return jsonify(data)
 
 

@@ -92,7 +92,7 @@ def _game(event):
     status = _status(comp)
     o = next((x for x in comp.get('odds') or [] if (x.get('provider') or {}).get('id') == '100'), None) or {}
     odds = {'home_spread': o.get('spread'), 'total_line': o.get('overUnder')} if o.get('spread') is not None else {}
-    detail = ((comp.get('status') or {}).get('type') or {}).get('shortDetail')
+    detail = ((comp.get('status') or {}).get('type') or {}).get('detail')     # '12:34 - 2nd Half'; shortDetail drops 'Half'
     return {'game_id': event.get('id'), 'game_key': event.get('id'), 'game_time_utc': event.get('date', ''),
             'status': status, 'sport': 'WCBB', 'venue': (comp.get('venue') or {}).get('fullName', ''),
             'neutral': bool(comp.get('neutralSite')), 'conference_game': bool(comp.get('conferenceCompetition')),

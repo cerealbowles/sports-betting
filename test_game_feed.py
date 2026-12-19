@@ -108,5 +108,39 @@ class TestStory(unittest.TestCase):
         self.assertIsNone(self.story(state='in'))
 
 
+class TestStatus(unittest.TestCase):
+    def test_college_hoops_live(self):
+        s = _summary(state='in', home_score=68, away_score=37)
+        comp = s['header']['competitions'][0]
+        comp['status']['type'].update(detail='12:34 - 2nd Half', shortDetail='12:34 - 2nd')
+        comp['competitors'][0]['linescores'] = [{'displayValue': '46'}, {'displayValue': '22'}]
+        comp['competitors'][1]['linescores'] = [{'displayValue': '20'}, {'displayValue': '17'}]
+        st = gf._espn_status('CBB', s)
+        self.assertEqual((st['state'], st['clock'], st['away'], st['home']), ('in', '12:34 - 2nd Half', 37, 68))
+        self.assertEqual(st['periods'], [{'label': 'H1', 'away': 20, 'home': 46}, {'label': 'H2', 'away': 17, 'home': 22}])
+
+    def test_pads_to_regulation_then_overtime(self):
+        s = _summary(state='in')
+        comp = s['header']['competitions'][0]
+        comp['competitors'][0]['linescores'] = [{'displayValue': '30'}]
+        self.assertEqual([p['label'] for p in gf._espn_status('NBA', s)['periods']], ['1', '2', '3', '4'])
+        comp['competitors'][0]['linescores'] = [{'displayValue': '0'}] * 6
+        self.assertEqual([p['label'] for p in gf._espn_status('NBA', s)['periods']][4:], ['OT', 'OT2'])
+        comp['competitors'][0]['linescores'] = []
+        self.assertEqual(gf._espn_status('NBA', s)['periods'], [])
+
+    def test_hockey(self):
+        pbp = {'gameState': 'LIVE', 'periodDescriptor': {'number': 2, 'periodType': 'REG'},
+               'clock': {'timeRemaining': '13:48', 'inIntermission': False},
+               'awayTeam': {'score': 1}, 'homeTeam': {'score': 3}}
+        self.assertEqual(gf._nhl_status(pbp), {'state': 'in', 'clock': 'P2 · 13:48', 'away': 1, 'home': 3, 'periods': []})
+        pbp['clock']['inIntermission'] = True
+        self.assertEqual(gf._nhl_status(pbp)['clock'], 'P2 · INT')
+        pbp.update(gameState='OFF', periodDescriptor={'number': 4, 'periodType': 'OT'})
+        self.assertEqual((gf._nhl_status(pbp)['state'], gf._nhl_status(pbp)['clock']), ('post', 'Final/OT'))
+        pbp['periodDescriptor'] = {'number': 3, 'periodType': 'REG'}
+        self.assertEqual(gf._nhl_status(pbp)['clock'], 'Final')
+
+
 if __name__ == '__main__':
     unittest.main()
